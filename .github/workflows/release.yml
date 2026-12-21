@@ -130,7 +130,6 @@ jobs:
           body_path: release/RELEASE_NOTES.md
           files: |
             release/*.rpm
-            release/*.src.rpm
             release/*.spec
             release/*.json
             release/*.changes
