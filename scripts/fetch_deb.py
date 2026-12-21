@@ -42,6 +42,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output-dir", default="dist")
     parser.add_argument("--github-output")
+    parser.add_argument("--version")
+    parser.add_argument("--metadata-only", action="store_true")
     args = parser.parse_args()
 
     request = urllib.request.Request(INDEX, headers={"User-Agent": "claude-desktop-fedora-rpm/1"})
@@ -58,10 +60,16 @@ def main():
     if not packages:
         raise RuntimeError("No amd64 claude-desktop package with SHA256 found in upstream Packages index")
 
-    latest = packages[0]
-    for item in packages[1:]:
-        if debian_version_gt(item["Version"], latest["Version"]):
-            latest = item
+    if args.version:
+        matches = [item for item in packages if item["Version"] == args.version]
+        if not matches:
+            raise RuntimeError(f"Requested upstream version is no longer in the index: {args.version}")
+        latest = matches[0]
+    else:
+        latest = packages[0]
+        for item in packages[1:]:
+            if debian_version_gt(item["Version"], latest["Version"]):
+                latest = item
 
     filename = latest["Filename"]
     parsed = urlparse(filename)
@@ -71,27 +79,27 @@ def main():
     target_dir = Path(args.output_dir)
     target_dir.mkdir(parents=True, exist_ok=True)
     target = target_dir / Path(filename).name
-
-    request = urllib.request.Request(url, headers={"User-Agent": "claude-desktop-fedora-rpm/1"})
-    digest = hashlib.sha256()
-    with urllib.request.urlopen(request, timeout=180) as response, target.open("wb") as output:
-        while True:
-            chunk = response.read(1024 * 1024)
-            if not chunk:
-                break
-            digest.update(chunk)
-            output.write(chunk)
-
-    actual = digest.hexdigest()
     expected = latest["SHA256"].lower()
-    if actual != expected:
-        target.unlink(missing_ok=True)
-        raise RuntimeError(f"SHA256 mismatch for {target.name}: expected {expected}, got {actual}")
+    actual = expected
+    if not args.metadata_only:
+        request = urllib.request.Request(url, headers={"User-Agent": "claude-desktop-fedora-rpm/1"})
+        digest = hashlib.sha256()
+        with urllib.request.urlopen(request, timeout=180) as response, target.open("wb") as output:
+            while True:
+                chunk = response.read(1024 * 1024)
+                if not chunk:
+                    break
+                digest.update(chunk)
+                output.write(chunk)
+        actual = digest.hexdigest()
+        if actual != expected:
+            target.unlink(missing_ok=True)
+            raise RuntimeError(f"SHA256 mismatch for {target.name}: expected {expected}, got {actual}")
 
     metadata = {
         "version": latest["Version"],
         "architecture": latest["Architecture"],
-        "filename": target.name,
+        "filename": Path(filename).name,
         "sha256": actual,
         "url": url,
     }
@@ -101,6 +109,8 @@ def main():
         with open(args.github_output, "a", encoding="utf-8") as output:
             output.write(f"version={latest['Version']}\n")
             output.write(f"deb={target}\n")
+            output.write(f"url={url}\n")
+            output.write(f"sha256={expected}\n")
 
 
 if __name__ == "__main__":
