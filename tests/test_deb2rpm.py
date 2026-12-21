@@ -3,6 +3,7 @@ import unittest
 from scripts.deb2rpm import (
     convert_debian_dependencies,
     control_fields,
+    rpm_architecture,
     rpm_changelog,
     rpm_version,
 )
@@ -19,6 +20,13 @@ class DebianMetadataTests(unittest.TestCase):
         self.assertEqual(fields["Package"], "claude-desktop")
         self.assertEqual(fields["Description"], "Claude Desktop\nA desktop application")
 
+    def test_supported_debian_architectures_map_to_rpm_architectures(self):
+        self.assertEqual(rpm_architecture("amd64"), "x86_64")
+        self.assertEqual(rpm_architecture("arm64"), "aarch64")
+
+    def test_unsupported_debian_architecture_fails_closed(self):
+        with self.assertRaisesRegex(RuntimeError, "Unsupported official Debian architecture"):
+            rpm_architecture("i386")
     def test_debian_version_conversion(self):
         self.assertEqual(rpm_version("1:2.3.4-5"), ("Epoch: 1\n", "2.3.4", "5"))
         self.assertEqual(rpm_version("2.3.4"), ("", "2.3.4", "1"))
