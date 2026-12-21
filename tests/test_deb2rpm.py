@@ -8,6 +8,7 @@ from scripts.deb2rpm import (
     resolve_fedora_package,
     rpm_architecture,
     rpm_changelog,
+    rpm_file_entries,
     rpm_version,
 )
 
@@ -34,6 +35,29 @@ class DebianMetadataTests(unittest.TestCase):
     def test_debian_version_conversion(self):
         self.assertEqual(rpm_version("1:2.3.4-5"), ("Epoch: 1\n", "2.3.4", "5"))
         self.assertEqual(rpm_version("2.3.4"), ("", "2.3.4", "1"))
+
+    def test_rpm_file_list_does_not_claim_shared_parent_directories(self):
+        entries = rpm_file_entries(
+            [
+                "./usr/",
+                "./usr/bin/",
+                "./usr/bin/claude-desktop",
+                "./usr/lib/",
+                "./usr/lib/claude-desktop/",
+                "./usr/lib/claude-desktop/resources/",
+                "./usr/share/applications/",
+                "./usr/share/applications/claude-desktop.desktop",
+            ],
+            "claude-desktop",
+        )
+        self.assertNotIn("%dir /usr", entries)
+        self.assertNotIn("%dir /usr/bin", entries)
+        self.assertNotIn("%dir /usr/lib", entries)
+        self.assertNotIn("%dir /usr/share/applications", entries)
+        self.assertIn("%dir /usr/lib/claude-desktop", entries)
+        self.assertIn("%dir /usr/lib/claude-desktop/resources", entries)
+        self.assertIn("/usr/bin/claude-desktop", entries)
+        self.assertIn("/usr/share/applications/claude-desktop.desktop", entries)
 
     def test_known_debian_dependency_maps_to_fedora_name(self):
         result = convert_debian_dependencies({"Depends": "libasound2 (>= 1.0), xdg-utils"})
