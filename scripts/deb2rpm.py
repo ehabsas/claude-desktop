@@ -47,6 +47,19 @@ def safe_rpm_path(name):
     path = "/" + name
     return '"' + path.replace("\\", "\\\\").replace('"', '\\"') + '"' if any(c.isspace() for c in path) else path
 
+def rpm_file_entries(archive_listing, package_name):
+    """List payload files, but claim only package-specific directories."""
+    entries = []
+    for name in archive_listing:
+        is_dir = name.endswith("/")
+        path = safe_rpm_path(name)
+        if not path:
+            continue
+        if is_dir and package_name not in path:
+            continue
+        entries.append(("%dir " if is_dir else "") + path)
+    return sorted(set(entries))
+
 
 def rpm_architecture(deb_arch):
     mapping = {"amd64": "x86_64", "arm64": "aarch64"}
@@ -324,14 +337,7 @@ def main():
         extract = "tar -xf %{SOURCE0} -C %{buildroot}"
 
     listing = run(["tar", "-tf", str(data_archive)], capture=True).stdout.splitlines()
-    files = []
-    for line in listing:
-        # GNU tar's verbose listing ends with the member path.
-        name = line
-        is_dir = name.endswith("/")
-        path = safe_rpm_path(name)
-        if path:
-            files.append(("%dir " if is_dir else "") + path)
+    files = rpm_file_entries(listing, fields["Package"])
     if not files:
         raise RuntimeError("Could not derive a non-empty RPM %files list from data.tar")
 
