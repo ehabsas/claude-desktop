@@ -1,8 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-rpm_file=${1:?Usage: validate-rpm.sh PACKAGE.rpm}
+rpm_file=${1:?Usage: validate-rpm.sh PACKAGE.rpm [EXPECTED_ARCH]}
+expected_arch=${2:-}
 [[ -s "${rpm_file}" ]]
+
+actual_arch=$(rpm -qp --qf '%{ARCH}' "${rpm_file}")
+if [[ -n "${expected_arch}" && "${actual_arch}" != "${expected_arch}" ]]; then
+    echo "Wrong RPM architecture: expected ${expected_arch}, got ${actual_arch}" >&2
+    exit 1
+fi
 
 echo "== RPM metadata =="
 rpm -qip "${rpm_file}"
