@@ -242,10 +242,16 @@ def extract_changelog(data_archive):
 
 
 def rpm_changelog(debian_text, version, release):
+    from datetime import datetime
+
+    maintainer_entry = (
+        f"* {datetime.now().strftime('%a %b %d %Y')} "
+        "Ehab El-Gedawy <ehabsas@gmail.com> - "
+        f"{version}-{release}\n"
+        "- Build and package Claude Desktop for Fedora from Anthropic's official DEB.\n\n"
+    )
     if not debian_text:
-        return (
-            f"* {__import__('datetime').datetime.now().strftime('%a %b %d %Y')} "
-            f"Claude Desktop Fedora Maintainers <noreply@example.invalid> - {version}-{release}\n"
+        return maintainer_entry + (
             "- Package imported from Anthropic's official Debian binary package.\n"
             "- The upstream DEB did not contain a Debian changelog file.\n"
         )
@@ -283,7 +289,7 @@ def rpm_changelog(debian_text, version, release):
         output.append("")
     if not output:
         raise RuntimeError("The DEB changelog exists but could not be parsed")
-    return "\n".join(output).rstrip() + "\n"
+    return maintainer_entry + "\n".join(output).rstrip() + "\n"
 
 
 def main():
@@ -347,6 +353,7 @@ def main():
     spec = f"""Name:           claude-desktop
 Version:        {version}
 Release:        {release}%{{?dist}}
+Packager:       Ehab El-Gedawy <ehabsas@gmail.com>
 {epoch}Summary:        {summary}
 License:        LicenseRef-proprietary
 URL:            https://claude.ai/
