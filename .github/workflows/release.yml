@@ -30,9 +30,24 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.x"
-      - name: Discover upstream DEB version and checksum
+      - name: Discover newest amd64 package from its APT index
+        id: amd64
+        run: python3 scripts/fetch_deb.py --architecture amd64 --metadata-only --output-dir dist/amd64 --github-output "$GITHUB_OUTPUT"
+      - name: Discover newest arm64 package from its APT index
+        id: arm64
+        run: python3 scripts/fetch_deb.py --architecture arm64 --metadata-only --output-dir dist/arm64 --github-output "$GITHUB_OUTPUT"
+      - name: Require matching upstream versions
         id: upstream
-        run: python3 scripts/fetch_deb.py --metadata-only --github-output "$GITHUB_OUTPUT"
+        env:
+          AMD64_VERSION: ${{ steps.amd64.outputs.version }}
+          ARM64_VERSION: ${{ steps.arm64.outputs.version }}
+        run: |
+          test -n "${AMD64_VERSION}"
+          test "${AMD64_VERSION}" = "${ARM64_VERSION}" || {
+            echo "Anthropic publishes different stable versions: amd64=${AMD64_VERSION}, arm64=${ARM64_VERSION}" >&2
+            exit 1
+          }
+          echo "version=${AMD64_VERSION}" >> "$GITHUB_OUTPUT"
       - name: Avoid rebuilding an existing release
         id: release-check
         env:
@@ -47,24 +62,40 @@ jobs:
           fi
 
   build:
-    name: Fedora ${{ matrix.fedora }} x86_64
+    name: Fedora ${{ matrix.fedora }} ${{ matrix.rpm_arch }}
     needs: discover
     if: needs.discover.outputs.already_released != 'true' || github.event.inputs.force == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        fedora: ["44", "45"]
+        include:
+          - fedora: "44"
+            deb_arch: amd64
+            rpm_arch: x86_64
+          - fedora: "45"
+            deb_arch: amd64
+            rpm_arch: x86_64
+          - fedora: "44"
+            deb_arch: arm64
+            rpm_arch: aarch64
+          - fedora: "45"
+            deb_arch: arm64
+            rpm_arch: aarch64
     steps:
       - uses: actions/checkout@v4
       - name: Build and validate inside Fedora ${{ matrix.fedora }}
         env:
           FEDORA: ${{ matrix.fedora }}
+          DEB_ARCH: ${{ matrix.deb_arch }}
+          RPM_ARCH: ${{ matrix.rpm_arch }}
           VERSION: ${{ needs.discover.outputs.version }}
         run: |
           docker run --rm \
             -e VERSION="${VERSION}" \
             -e FEDORA="${FEDORA}" \
+            -e DEB_ARCH="${DEB_ARCH}" \
+            -e RPM_ARCH="${RPM_ARCH}" \
             -v "${GITHUB_WORKSPACE}:/work" \
             -w /work \
             "fedora:${FEDORA}" \
@@ -72,7 +103,7 @@ jobs:
               dnf -y install binutils ca-certificates coreutils dnf-plugins-core findutils gzip make python3 rpm-build tar xz zstd
               dnf clean all
 
-              python3 scripts/fetch_deb.py --version "${VERSION}" --output-dir dist
+              python3 scripts/fetch_deb.py --architecture "${DEB_ARCH}" --version "${VERSION}" --output-dir dist
               python3 scripts/deb2rpm.py dist/claude-desktop_*.deb --output-dir dist
 
               mkdir -p rpmbuild/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
@@ -85,15 +116,18 @@ jobs:
 
               mapfile -t rpms < <(find rpmbuild/RPMS -type f -name "*.rpm" -print)
               test "${#rpms[@]}" -eq 1
-              bash scripts/validate-rpm.sh "${rpms[0]}"
+              test "$(rpm -qp --qf "%{ARCH}" "${rpms[0]}")" = "${RPM_ARCH}"
+              bash scripts/validate-rpm.sh "${rpms[0]}" "${RPM_ARCH}"
               srpms=(rpmbuild/SRPMS/*.src.rpm)
               test -s "${srpms[0]}"
 
+              suffix="fc${FEDORA}-${RPM_ARCH}"
               mkdir -p release
-              cp rpmbuild/RPMS/*/*.rpm release/
-              cp rpmbuild/SRPMS/*.src.rpm release/
-              cp dist/claude-desktop.spec dist/upstream.json release/
-              cp dist/claude-desktop.changes release/
+              cp "${rpms[0]}" release/
+              cp "${srpms[0]}" "release/claude-desktop-${VERSION}-1.${suffix}.src.rpm"
+              cp dist/claude-desktop.spec "release/claude-desktop-${suffix}.spec"
+              cp dist/upstream.json "release/claude-desktop-${suffix}.json"
+              cp dist/claude-desktop.changes "release/claude-desktop-${suffix}.changes"
               (
                 cd release
                 sha256sum ./*.rpm ./*.spec ./*.json ./*.changes > SHA256SUMS
@@ -101,7 +135,7 @@ jobs:
             '
       - uses: actions/upload-artifact@v4
         with:
-          name: claude-desktop-fc${{ matrix.fedora }}
+          name: claude-desktop-fc${{ matrix.fedora }}-${{ matrix.rpm_arch }}
           path: release/*
           if-no-files-found: error
           retention-days: 14
@@ -121,7 +155,7 @@ jobs:
         run: |
           cd release
           sha256sum ./*.rpm ./*.spec ./*.json ./*.changes > SHA256SUMS
-          cp claude-desktop.changes RELEASE_NOTES.md
+          cat ./*.changes > RELEASE_NOTES.md
       - name: Publish versioned GitHub Release
         uses: softprops/action-gh-release@v2
         with:
