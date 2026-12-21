@@ -310,6 +310,7 @@ def main():
         raise RuntimeError("Could not derive a non-empty RPM %files list from data.tar")
 
     changelog = rpm_changelog(extract_changelog(data_archive), version, release)
+    (out / "claude-desktop.changes").write_text(changelog, encoding="utf-8")
     dependency_lines = "\n".join(convert_debian_dependencies(fields))
     spec = f"""Name:           claude-desktop
 Version:        {version}
