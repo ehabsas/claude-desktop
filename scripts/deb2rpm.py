@@ -14,9 +14,9 @@ from pathlib import Path
 ARCHIVE_SUFFIXES = (".tar.zst", ".tar.xz", ".tar.gz", ".tar.bz2", ".tar.lzma", ".tar")
 
 
-def run(args, *, capture=False):
+def run(args, *, capture=False, binary=False):
     try:
-        return subprocess.run(args, check=True, text=capture, stdout=subprocess.PIPE if capture else None)
+        return subprocess.run(args, check=True, text=(capture and not binary), stdout=subprocess.PIPE if capture else None)
     except FileNotFoundError as exc:
         raise RuntimeError(f"Required command not found: {args[0]}") from exc
     except subprocess.CalledProcessError as exc:
@@ -79,7 +79,7 @@ def extract_changelog(data_archive):
         ]
     if not candidates:
         return None
-    raw = run(["tar", "-xOf", str(data_archive), candidates[0]], capture=True).stdout.encode()
+    raw = run(["tar", "-xOf", str(data_archive), candidates[0]], capture=True, binary=True).stdout
     if candidates[0].endswith(".gz"):
         raw = gzip.decompress(raw)
     return raw.decode("utf-8", errors="replace")
@@ -181,13 +181,11 @@ def main():
     else:
         extract = "tar -xf %{SOURCE0} -C %{buildroot}"
 
-    listing = run(["tar", "-tvf", str(data_archive)], capture=True).stdout.splitlines()
+    listing = run(["tar", "-tf", str(data_archive)], capture=True).stdout.splitlines()
     files = []
     for line in listing:
         # GNU tar's verbose listing ends with the member path.
-        name = line.split(None, 5)[-1] if len(line.split(None, 5)) == 6 else ""
-        if not name:
-            continue
+        name = line
         is_dir = name.endswith("/")
         path = safe_rpm_path(name)
         if path:
@@ -196,7 +194,6 @@ def main():
         raise RuntimeError("Could not derive a non-empty RPM %files list from data.tar")
 
     changelog = rpm_changelog(extract_changelog(data_archive), version, release)
-    (out / "claude-desktop.changes").write_text(changelog, encoding="utf-8")
     spec = f"""Name:           claude-desktop
 Version:        {version}
 Release:        {release}%{{?dist}}
@@ -222,7 +219,7 @@ mkdir -p %{{buildroot}}
 """ + "\n".join(sorted(set(files))) + f"""
 
 %changelog
-%include {out / 'claude-desktop.changes'}
+{changelog}
 """
     spec_path = out / "claude-desktop.spec"
     spec_path.write_text(spec, encoding="utf-8")
