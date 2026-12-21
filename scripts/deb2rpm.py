@@ -65,6 +65,122 @@ def rpm_version(deb_version):
     return epoch, version, release
 
 
+
+FEDORA_PACKAGE_MAP = {
+    "libc6": "glibc",
+    "libuuid1": "libuuid",
+    "libatspi2.0-0": "at-spi2-core",
+    "libdrm2": "libdrm",
+    "libgbm1": "mesa-libgbm",
+    "libgtk-3-0": "gtk3",
+    "libnotify4": "libnotify",
+    "libnss3": "nss",
+    "libsecret-1-0": "libsecret",
+    "libxcb-dri3-0": "libxcb",
+    "libxtst6": "libXtst",
+    "libasound2": "alsa-lib",
+    "libasound2t64": "alsa-lib",
+    "libatk1.0-0": "atk",
+    "libatk-bridge2.0-0": "at-spi2-atk",
+    "libcairo2": "cairo",
+    "libdbus-1-3": "dbus-libs",
+    "libexpat1": "expat",
+    "libglib2.0-0": "glib2",
+    "libnspr4": "nspr",
+    "libpango-1.0-0": "pango",
+    "libx11-6": "libX11",
+    "libxcomposite1": "libXcomposite",
+    "libxdamage1": "libXdamage",
+    "libxext6": "libXext",
+    "libxfixes3": "libXfixes",
+    "libxkbcommon0": "libxkbcommon",
+    "libxrandr2": "libXrandr",
+    "libxshmfence1": "libxshmfence",
+    "libxss1": "libXScrnSaver",
+    "libxcb1": "libxcb",
+    "libxrender1": "libXrender",
+    "libxinerama1": "libXinerama",
+    "libxcursor1": "libXcursor",
+    "libxi6": "libXi",
+    "libfontconfig1": "fontconfig",
+    "libfreetype6": "freetype",
+    "libstdc++6": "libstdc++",
+    "libgcc-s1": "libgcc",
+    "libz1": "zlib",
+    "libudev1": "systemd-libs",
+    "libsystemd0": "systemd-libs",
+    "libwayland-client0": "libwayland-client",
+    "libwayland-cursor0": "libwayland-cursor",
+    "libwayland-egl1": "libwayland-egl",
+    "libwayland-server0": "libwayland-server",
+    "libappindicator3-1": "libappindicator-gtk3",
+    "xdg-utils": "xdg-utils",
+    "dbus": "dbus",
+    "dbus-session-bus": "dbus",
+    "default-dbus-session-bus": "dbus",
+}
+
+def split_dependency_groups(value, separator):
+    result, current, depth = [], [], 0
+    for char in value:
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth = max(0, depth - 1)
+        if char == separator and depth == 0:
+            item = "".join(current).strip()
+            if item:
+                result.append(item)
+            current = []
+        else:
+            current.append(char)
+    item = "".join(current).strip()
+    if item:
+        result.append(item)
+    return result
+
+
+def convert_debian_dependencies(fields):
+    lines = []
+    for field_name, rpm_tag in (("Pre-Depends", "Requires(pre)"), ("Depends", "Requires")):
+        for group in split_dependency_groups(fields.get(field_name, ""), ","):
+            alternatives = []
+            for atom in split_dependency_groups(group, "|"):
+                atom = re.sub(r"\\s*\\[[^\\]]*\\]", "", atom)
+                atom = re.sub(r"\\s*<[^>]*>", "", atom).strip()
+                match = re.fullmatch(
+                    r"([A-Za-z0-9][A-Za-z0-9+.-]*)(?::[A-Za-z0-9_-]+)?"
+                    r"(?:\\s*\\(\\s*(<<|<=|=|>=|>>)\\s*([^)]+)\\s*\\))?",
+                    atom,
+                )
+                if not match:
+                    raise RuntimeError(f"Unsupported Debian dependency expression: {atom}")
+                deb_name, operator, deb_version = match.groups()
+                fedora_name = FEDORA_PACKAGE_MAP.get(deb_name)
+                if not fedora_name:
+                    if deb_name.startswith("lib"):
+                        print(
+                            f"[INFO] Not emitting Debian-only library dependency {deb_name}; "
+                            "RPM's ELF dependency generator handles shared libraries.",
+                            file=sys.stderr,
+                        )
+                        continue
+                    raise RuntimeError(
+                        f"No Fedora package mapping for Debian dependency {deb_name}; "
+                        "add an explicit mapping instead of emitting a Debian package name."
+                    )
+                if operator:
+                    op = {"<<": "<", "<=": "<=", "=": "=", ">=": ">=", ">>": ">"}[operator]
+                    _, ver, rel = rpm_version(deb_version.strip())
+                    alternatives.append(f"{fedora_name} {op} {ver}-{rel}")
+                else:
+                    alternatives.append(fedora_name)
+            if alternatives:
+                expression = alternatives[0] if len(alternatives) == 1 else "(" + " or ".join(alternatives) + ")"
+                lines.append(f"{rpm_tag}: {expression}")
+    return lines
+
+
 def extract_changelog(data_archive):
     """Return the Debian changelog shipped inside data.tar, if present."""
     listing = run(["tar", "-tf", str(data_archive)], capture=True).stdout.splitlines()
@@ -194,6 +310,7 @@ def main():
         raise RuntimeError("Could not derive a non-empty RPM %files list from data.tar")
 
     changelog = rpm_changelog(extract_changelog(data_archive), version, release)
+    dependency_lines = "\n".join(convert_debian_dependencies(fields))
     spec = f"""Name:           claude-desktop
 Version:        {version}
 Release:        {release}%{{?dist}}
@@ -202,6 +319,7 @@ License:        LicenseRef-proprietary
 URL:            https://claude.ai/
 ExclusiveArch:  x86_64
 Source0:        {archive_name}
+{dependency_lines}
 AutoReqProv:    yes
 
 %description
