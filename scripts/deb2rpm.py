@@ -274,8 +274,11 @@ def main():
 
     if fields.get("Package") != "claude-desktop":
         raise RuntimeError(f"Unexpected Debian package name: {fields.get('Package')!r}")
-    if fields.get("Architecture") != "amd64":
-        raise RuntimeError(f"Only the official amd64 package is supported, got {fields.get('Architecture')!r}")
+    deb_arch = fields.get("Architecture")
+    rpm_arches = {"amd64": "x86_64", "arm64": "aarch64"}
+    if deb_arch not in rpm_arches:
+        raise RuntimeError(f"Unsupported official Debian architecture: {deb_arch!r}")
+    rpm_arch = rpm_arches[deb_arch]
     epoch, version, release = rpm_version(fields["Version"])
     description = fields.get("Description", "Claude Desktop").splitlines()
     summary = description[0].replace("%", "%%")[:200]
@@ -318,7 +321,7 @@ Release:        {release}%{{?dist}}
 {epoch}Summary:        {summary}
 License:        LicenseRef-proprietary
 URL:            https://claude.ai/
-ExclusiveArch:  x86_64
+ExclusiveArch:  {rpm_arch}
 Source0:        {archive_name}
 {dependency_lines}
 AutoReqProv:    yes
