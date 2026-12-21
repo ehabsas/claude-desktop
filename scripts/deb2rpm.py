@@ -146,11 +146,11 @@ def convert_debian_dependencies(fields):
         for group in split_dependency_groups(fields.get(field_name, ""), ","):
             alternatives = []
             for atom in split_dependency_groups(group, "|"):
-                atom = re.sub(r"\\s*\\[[^\\]]*\\]", "", atom)
-                atom = re.sub(r"\\s*<[^>]*>", "", atom).strip()
+                atom = re.sub(r"\s*\[[^\]]*\]", "", atom)
+                atom = re.sub(r"\s*<[^>]*>", "", atom).strip()
                 match = re.fullmatch(
                     r"([A-Za-z0-9][A-Za-z0-9+.-]*)(?::[A-Za-z0-9_-]+)?"
-                    r"(?:\\s*\\(\\s*(<<|<=|=|>=|>>)\\s*([^)]+)\\s*\\))?",
+                    r"(?:\s*\(\s*(<<|<=|=|>=|>>)\s*([^)]+)\s*\))?",
                     atom,
                 )
                 if not match:
