@@ -65,7 +65,7 @@ jobs:
     name: Fedora ${{ matrix.fedora }} ${{ matrix.rpm_arch }}
     needs: discover
     if: needs.discover.outputs.already_released != 'true' || github.event.inputs.force == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
@@ -73,15 +73,19 @@ jobs:
           - fedora: "44"
             deb_arch: amd64
             rpm_arch: x86_64
+            runner: ubuntu-latest
           - fedora: "45"
             deb_arch: amd64
             rpm_arch: x86_64
+            runner: ubuntu-latest
           - fedora: "44"
             deb_arch: arm64
             rpm_arch: aarch64
+            runner: ubuntu-24.04-arm
           - fedora: "45"
             deb_arch: arm64
             rpm_arch: aarch64
+            runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
       - name: Build and validate inside Fedora ${{ matrix.fedora }}
