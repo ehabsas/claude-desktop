@@ -103,8 +103,8 @@ class DebianMetadataTests(unittest.TestCase):
         self.assertIn("- Improve desktop integration.", result)
         self.assertRegex(
             result,
-            r"\\* .* Ehab El-Gedawy <ehabsas@gmail\\.com> - 1\\.2\\.3-1\\n"
-            r"- Build and package Claude Desktop for Fedora from Anthropic's official DEB\\.",
+            r"\* .* Ehab El-Gedawy <ehabsas@gmail\.com> - 1\.2\.3-1\n"
+            r"- Build and package Claude Desktop for Fedora from Anthropic's official DEB\.",
         )
 
 
