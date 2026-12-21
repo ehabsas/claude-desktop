@@ -96,7 +96,7 @@ jobs:
               cp dist/claude-desktop.changes release/
               (
                 cd release
-                sha256sum *.rpm *.spec *.json *.changes > SHA256SUMS
+                sha256sum ./*.rpm ./*.spec ./*.json ./*.changes > SHA256SUMS
               )
             '
       - uses: actions/upload-artifact@v4
