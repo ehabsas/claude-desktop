@@ -49,7 +49,7 @@ jobs:
   build:
     name: Fedora ${{ matrix.fedora }} x86_64
     needs: discover
-    if: needs.discover.outputs.already_released != 'true' || inputs.force == true
+    if: needs.discover.outputs.already_released != 'true' || github.event.inputs.force == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -109,7 +109,7 @@ jobs:
   publish:
     name: Publish GitHub Release
     needs: [discover, build]
-    if: needs.discover.outputs.already_released != 'true' || inputs.force == true
+    if: needs.discover.outputs.already_released != 'true' || github.event.inputs.force == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -120,7 +120,7 @@ jobs:
       - name: Combine checksums and release notes
         run: |
           cd release
-          sha256sum *.rpm *.spec *.json *.changes > SHA256SUMS
+          sha256sum ./*.rpm ./*.spec ./*.json ./*.changes > SHA256SUMS
           cp claude-desktop.changes RELEASE_NOTES.md
       - name: Publish versioned GitHub Release
         uses: softprops/action-gh-release@v2
