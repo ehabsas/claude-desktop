@@ -48,6 +48,12 @@ def safe_rpm_path(name):
     return '"' + path.replace("\\", "\\\\").replace('"', '\\"') + '"' if any(c.isspace() for c in path) else path
 
 
+def rpm_architecture(deb_arch):
+    mapping = {"amd64": "x86_64", "arm64": "aarch64"}
+    if deb_arch not in mapping:
+        raise RuntimeError(f"Unsupported official Debian architecture: {deb_arch!r}")
+    return mapping[deb_arch]
+
 def rpm_version(deb_version):
     epoch = ""
     if ":" in deb_version:
@@ -274,11 +280,7 @@ def main():
 
     if fields.get("Package") != "claude-desktop":
         raise RuntimeError(f"Unexpected Debian package name: {fields.get('Package')!r}")
-    deb_arch = fields.get("Architecture")
-    rpm_arches = {"amd64": "x86_64", "arm64": "aarch64"}
-    if deb_arch not in rpm_arches:
-        raise RuntimeError(f"Unsupported official Debian architecture: {deb_arch!r}")
-    rpm_arch = rpm_arches[deb_arch]
+    rpm_arch = rpm_architecture(fields.get("Architecture"))
     epoch, version, release = rpm_version(fields["Version"])
     description = fields.get("Description", "Claude Desktop").splitlines()
     summary = description[0].replace("%", "%%")[:200]
