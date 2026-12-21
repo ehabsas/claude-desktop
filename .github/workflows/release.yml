@@ -147,7 +147,7 @@ jobs:
 
   install-test:
     name: DNF install transaction Fedora ${{ matrix.fedora }} ${{ matrix.rpm_arch }}
-    needs: [discover, build, install-test]
+    needs: [discover, build]
     if: needs.discover.outputs.already_released != 'true' || github.event.inputs.force == 'true'
     runs-on: ${{ matrix.runner }}
     strategy:
@@ -189,7 +189,7 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: [discover, build]
+    needs: [discover, build, install-test]
     if: needs.discover.outputs.already_released != 'true' || github.event.inputs.force == 'true'
     runs-on: ubuntu-latest
     steps:
