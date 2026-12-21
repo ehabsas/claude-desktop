@@ -18,7 +18,7 @@ The workflow does **not** connect to COPR, submit COPR builds, or publish packag
 
 ## Dependencies
 
-Debian package names are not blindly copied into RPM `Requires`. Known Debian dependencies are mapped to their Fedora package names. Unmapped Debian library package names are not emitted as invalid Fedora package names; RPM's ELF dependency generator supplies the corresponding shared-library requirements. Unmapped non-library dependencies fail the conversion and require an explicit mapping.
+Debian package names are not blindly copied into RPM `Requires`. Explicit Fedora mappings handle known name differences. Other dependencies are resolved against Fedora repository metadata with `dnf repoquery --whatprovides`; only an unambiguous provider is accepted, with an exact package-name match preferred. Unmapped Debian library package names are left to RPM's ELF dependency generator. Unmapped or ambiguous non-library dependencies fail instead of guessing.
 
 Before artifacts are published, the workflow checks every generated RPM requirement against the package's own Provides and the enabled Fedora repositories, and verifies the expected RPM architecture.
 
