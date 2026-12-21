@@ -144,6 +144,49 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+
+  install-test:
+    name: DNF install transaction Fedora ${{ matrix.fedora }} ${{ matrix.rpm_arch }}
+    needs: [discover, build]
+    if: needs.discover.outputs.already_released != 'true' || github.event.inputs.force == 'true'
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - fedora: "44"
+            rpm_arch: x86_64
+            runner: ubuntu-latest
+          - fedora: "45"
+            rpm_arch: x86_64
+            runner: ubuntu-latest
+          - fedora: "44"
+            rpm_arch: aarch64
+            runner: ubuntu-24.04-arm
+          - fedora: "45"
+            rpm_arch: aarch64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download RPM built for this Fedora target
+        uses: actions/download-artifact@v4
+        with:
+          name: claude-desktop-fc${{ matrix.fedora }}-${{ matrix.rpm_arch }}
+          path: package
+      - name: Resolve the complete DNF install transaction without installing
+        env:
+          FEDORA: ${{ matrix.fedora }}
+          RPM_ARCH: ${{ matrix.rpm_arch }}
+        run: |
+          mapfile -t rpms < <(find package -maxdepth 1 -type f -name '*.rpm' ! -name '*.src.rpm' -print)
+          test "${#rpms[@]}" -eq 1
+          docker run --rm \
+            -e RPM_ARCH="${RPM_ARCH}" \
+            -v "${GITHUB_WORKSPACE}/package:/package:ro" \
+            -v "${GITHUB_WORKSPACE}/scripts/validate-install-transaction.sh:/validate-install-transaction.sh:ro" \
+            "fedora:${FEDORA}" \
+            bash /validate-install-transaction.sh "/package/$(basename "${rpms[0]}")" "${RPM_ARCH}"
+
   publish:
     name: Publish GitHub Release
     needs: [discover, build]
