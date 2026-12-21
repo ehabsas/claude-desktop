@@ -127,6 +127,24 @@ FEDORA_PACKAGE_MAP = {
     "kde-cli-tools": "kde-cli-tools",
 }
 
+
+def resolve_fedora_package(debian_name):
+    """Resolve a Debian dependency through Fedora RPM Provides metadata."""
+    result = run(
+        ["dnf", "-q", "repoquery", "--available", "--whatprovides", debian_name, "--qf", "%{name}"],
+        capture=True,
+    )
+    candidates = sorted({line.strip() for line in result.stdout.splitlines() if line.strip()})
+    if debian_name in candidates:
+        return debian_name
+    if len(candidates) == 1:
+        print(f"[INFO] Resolved Debian dependency {debian_name} via Fedora Provides to {candidates[0]}", file=sys.stderr)
+        return candidates[0]
+    if len(candidates) > 1:
+        print(f"[WARNING] Ambiguous Fedora providers for {debian_name}: " + ", ".join(candidates), file=sys.stderr)
+    return None
+
+
 def split_dependency_groups(value, separator):
     result, current, depth = [], [], 0
     for char in value:
@@ -147,7 +165,7 @@ def split_dependency_groups(value, separator):
     return result
 
 
-def convert_debian_dependencies(fields):
+def convert_debian_dependencies(fields, package_resolver=None):
     lines = []
     for field_name, rpm_tag in (("Pre-Depends", "Requires(pre)"), ("Depends", "Requires")):
         for group in split_dependency_groups(fields.get(field_name, ""), ","):
@@ -164,6 +182,8 @@ def convert_debian_dependencies(fields):
                     raise RuntimeError(f"Unsupported Debian dependency expression: {atom}")
                 deb_name, operator, deb_version = match.groups()
                 fedora_name = FEDORA_PACKAGE_MAP.get(deb_name)
+                if not fedora_name and package_resolver:
+                    fedora_name = package_resolver(deb_name)
                 if not fedora_name:
                     if deb_name.startswith("lib"):
                         print(
@@ -317,7 +337,7 @@ def main():
 
     changelog = rpm_changelog(extract_changelog(data_archive), version, release)
     (out / "claude-desktop.changes").write_text(changelog, encoding="utf-8")
-    dependency_lines = "\n".join(convert_debian_dependencies(fields))
+    dependency_lines = "\n".join(convert_debian_dependencies(fields, package_resolver=resolve_fedora_package))
     spec = f"""Name:           claude-desktop
 Version:        {version}
 Release:        {release}%{{?dist}}
