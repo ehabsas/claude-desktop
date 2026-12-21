@@ -1,0 +1,14 @@
+/dist/
+/rpmbuild/
+/release/
+*.deb
+*.rpm
+*.src.rpm
+*.tar
+*.tar.gz
+*.tar.xz
+*.tar.bz2
+*.tar.zst
+*.tar.lzma
+__pycache__/
+*.py[cod]
