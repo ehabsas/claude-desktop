@@ -93,13 +93,13 @@ def rpm_changelog(debian_text, version, release):
             "- Package imported from Anthropic's official Debian binary package.\n"
             "- The upstream DEB did not contain a Debian changelog file.\n"
         )
-    blocks = re.split(r"(?m)^(?=[^\s].+\\s\\([^\\n]+\\)\\s)", debian_text.strip())
+    blocks = re.split(r"(?m)^(?=[^\s].+\s\([^\n]+\)\s)", debian_text.strip())
     output = []
     for block in blocks:
         if not block.strip():
             continue
-        header = re.match(r"([^\\s]+)\\s+\\(([^)]+)\\)", block)
-        footer = re.search(r"^\\s*--\\s*(.*?)\\s+<([^>]+)>\\s+(.+)$", block, re.M)
+        header = re.match(r"([^\s]+)\s+\(([^)]+)\)", block)
+        footer = re.search(r"^\s*--\s*(.*?)\s+<([^>]+)>\s+(.+)$", block, re.M)
         if not header:
             continue
         entry_version = header.group(2)
@@ -144,8 +144,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="claude-deb2rpm-") as tmp:
         tmp = Path(tmp)
         members = run(["ar", "t", str(deb)], capture=True).stdout.splitlines()
-        control_members = [m for m in members if re.fullmatch(r"control\\.tar(?:\\.(?:xz|gz|bz2|zst|lzma))?", m)]
-        data_members = [m for m in members if re.fullmatch(r"data\\.tar(?:\\.(?:xz|gz|bz2|zst|lzma))?", m)]
+        control_members = [m for m in members if re.fullmatch(r"control\.tar(?:\.(?:xz|gz|bz2|zst|lzma))?", m)]
+        data_members = [m for m in members if re.fullmatch(r"data\.tar(?:\.(?:xz|gz|bz2|zst|lzma))?", m)]
         if len(control_members) != 1 or len(data_members) != 1:
             raise RuntimeError("DEB must contain exactly one control.tar.* and one data.tar.* member")
         control_archive = tmp / control_members[0]
