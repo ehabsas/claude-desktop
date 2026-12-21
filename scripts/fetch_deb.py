@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""Fetch the newest amd64 Claude Desktop DEB and verify its Packages index hash."""
+
+import argparse
+import hashlib
+import json
+import subprocess
+import sys
+import urllib.request
+from pathlib import Path
+from urllib.parse import urljoin, urlparse
+
+BASE = "https://downloads.claude.ai/claude-desktop/apt/stable/"
+INDEX = BASE + "dists/stable/main/binary-amd64/Packages"
+
+
+def paragraphs(text):
+    for block in text.split("\n\n"):
+        fields = {}
+        current = None
+        for line in block.splitlines():
+            if line.startswith((" ", "\t")) and current:
+                fields[current] += "\n" + line[1:]
+            elif ":" in line:
+                current, value = line.split(":", 1)
+                current = current.strip()
+                fields[current] = value.strip()
+            else:
+                current = None
+        if fields:
+            yield fields
+
+
+def debian_version_gt(left, right):
+    return subprocess.run(
+        ["dpkg", "--compare-versions", left, "gt", right],
+        check=False,
+    ).returncode == 0
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--output-dir", default="dist")
+    parser.add_argument("--github-output")
+    args = parser.parse_args()
+
+    request = urllib.request.Request(INDEX, headers={"User-Agent": "claude-desktop-fedora-rpm/1"})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        index = response.read().decode("utf-8")
+
+    packages = [
+        item for item in paragraphs(index)
+        if item.get("Package") == "claude-desktop"
+        and item.get("Architecture") == "amd64"
+        and item.get("Filename", "").endswith(".deb")
+        and item.get("SHA256", "")
+    ]
+    if not packages:
+        raise RuntimeError("No amd64 claude-desktop package with SHA256 found in upstream Packages index")
+
+    latest = packages[0]
+    for item in packages[1:]:
+        if debian_version_gt(item["Version"], latest["Version"]):
+            latest = item
+
+    filename = latest["Filename"]
+    parsed = urlparse(filename)
+    if parsed.scheme or parsed.netloc or filename.startswith("/") or ".." in Path(filename).parts:
+        raise RuntimeError(f"Unsafe upstream package path: {filename}")
+    url = urljoin(BASE, filename)
+    target_dir = Path(args.output_dir)
+    target_dir.mkdir(parents=True, exist_ok=True)
+    target = target_dir / Path(filename).name
+
+    request = urllib.request.Request(url, headers={"User-Agent": "claude-desktop-fedora-rpm/1"})
+    digest = hashlib.sha256()
+    with urllib.request.urlopen(request, timeout=180) as response, target.open("wb") as output:
+        while True:
+            chunk = response.read(1024 * 1024)
+            if not chunk:
+                break
+            digest.update(chunk)
+            output.write(chunk)
+
+    actual = digest.hexdigest()
+    expected = latest["SHA256"].lower()
+    if actual != expected:
+        target.unlink(missing_ok=True)
+        raise RuntimeError(f"SHA256 mismatch for {target.name}: expected {expected}, got {actual}")
+
+    metadata = {
+        "version": latest["Version"],
+        "architecture": latest["Architecture"],
+        "filename": target.name,
+        "sha256": actual,
+        "url": url,
+    }
+    (target_dir / "upstream.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(metadata, sort_keys=True))
+    if args.github_output:
+        with open(args.github_output, "a", encoding="utf-8") as output:
+            output.write(f"version={latest['Version']}\n")
+            output.write(f"deb={target}\n")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, RuntimeError, KeyError, subprocess.SubprocessError) as exc:
+        print(f"[ERROR] {exc}", file=sys.stderr)
+        sys.exit(1)
