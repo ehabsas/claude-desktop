@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fetch the newest amd64 Claude Desktop DEB and verify its Packages index hash."""
+"""Fetch Claude Desktop DEBs from Anthropic's architecture-specific APT indexes."""
 
 import argparse
 import hashlib
@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
 BASE = "https://downloads.claude.ai/claude-desktop/apt/stable/"
-INDEX = BASE + "dists/stable/main/binary-amd64/Packages"
+SUPPORTED_ARCHES = {"amd64", "arm64"}
 
 
 def paragraphs(text):
@@ -43,27 +43,33 @@ def main():
     parser.add_argument("--output-dir", default="dist")
     parser.add_argument("--github-output")
     parser.add_argument("--version")
+    parser.add_argument("--architecture", choices=sorted(SUPPORTED_ARCHES), default="amd64")
     parser.add_argument("--metadata-only", action="store_true")
     args = parser.parse_args()
 
-    request = urllib.request.Request(INDEX, headers={"User-Agent": "claude-desktop-fedora-rpm/1"})
+    index_url = BASE + f"dists/stable/main/binary-{args.architecture}/Packages"
+    request = urllib.request.Request(index_url, headers={"User-Agent": "claude-desktop-fedora-rpm/1"})
     with urllib.request.urlopen(request, timeout=60) as response:
         index = response.read().decode("utf-8")
 
     packages = [
         item for item in paragraphs(index)
         if item.get("Package") == "claude-desktop"
-        and item.get("Architecture") == "amd64"
+        and item.get("Architecture") == args.architecture
         and item.get("Filename", "").endswith(".deb")
         and item.get("SHA256", "")
     ]
     if not packages:
-        raise RuntimeError("No amd64 claude-desktop package with SHA256 found in upstream Packages index")
+        raise RuntimeError(
+            f"No {args.architecture} claude-desktop package with SHA256 found in {index_url}"
+        )
 
     if args.version:
         matches = [item for item in packages if item["Version"] == args.version]
         if not matches:
-            raise RuntimeError(f"Requested upstream version is no longer in the index: {args.version}")
+            raise RuntimeError(
+                f"Requested upstream version {args.version} is unavailable for {args.architecture}"
+            )
         latest = matches[0]
     else:
         latest = packages[0]
@@ -102,12 +108,14 @@ def main():
         "filename": Path(filename).name,
         "sha256": actual,
         "url": url,
+        "index_url": index_url,
     }
     (target_dir / "upstream.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(metadata, sort_keys=True))
     if args.github_output:
         with open(args.github_output, "a", encoding="utf-8") as output:
             output.write(f"version={latest['Version']}\n")
+            output.write(f"architecture={latest['Architecture']}\n")
             output.write(f"deb={target}\n")
             output.write(f"url={url}\n")
             output.write(f"sha256={expected}\n")
