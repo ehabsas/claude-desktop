@@ -2,24 +2,32 @@
 
 Native Fedora RPM packaging for the official Claude Desktop Debian package.
 
-## Build and release
+## GitHub release pipeline
 
-The GitHub Actions workflow checks Anthropic's stable APT package index, downloads the newest amd64 DEB, verifies its SHA-256 checksum from the index, and builds RPM and SRPM packages in Fedora 44 and Fedora 45 environments.
+The scheduled and manually dispatched GitHub Actions workflow:
 
-A successful build publishes a GitHub Release containing the RPMs, SRPMs, generated SPEC files, Debian changelog (when shipped in the DEB), and SHA-256 checksums.
+1. Reads Anthropic's stable amd64 APT package index.
+2. Selects the newest Debian version and verifies the downloaded DEB against the index's SHA-256.
+3. Converts the DEB payload into an RPM SPEC and extracts the Debian changelog shipped inside the package.
+4. Builds and validates RPM and SRPM packages in Fedora 44 and Fedora 45 containers.
+5. Publishes the RPMs, SRPMs, SPEC, upstream metadata, changelog, and checksums as a versioned GitHub Release.
 
-This repository does not publish to COPR and does not configure or invoke any COPR service.
+The workflow does **not** connect to COPR, submit COPR builds, or publish packages to any external RPM repository.
 
-## Manual run
+## Dependencies
 
-Use **Actions → Build and publish Claude Desktop RPM → Run workflow**. The workflow discovers the current stable upstream version automatically.
+Debian package names are not blindly copied into RPM `Requires`. Known Debian dependencies are mapped to their Fedora package names. Unmapped Debian library package names are not emitted as invalid Fedora package names; RPM's ELF dependency generator supplies the corresponding shared-library requirements. Unmapped non-library dependencies fail the conversion and require an explicit mapping.
 
-## Dependency handling
+Before artifacts are published, the workflow checks every generated RPM requirement against the package's own Provides and the enabled Fedora repositories.
 
-The DEB's Debian package names are not copied into RPM `Requires`. RPM's ELF dependency generator derives Fedora-compatible shared-library requirements from the packaged binaries. This avoids emitting Debian-only package names as Fedora dependencies. Review the generated RPM requirements in each release before installation.
+## Changelog
+
+The RPM changelog is generated from the Debian changelog file inside the downloaded DEB when present. If Anthropic's DEB does not ship one, the generated entry states that explicitly rather than inventing upstream change details.
 
 ## Scope
 
-- Fedora 44 and 45
+- Fedora 44 and Fedora 45
 - x86_64 (Anthropic's amd64 DEB)
 - Upstream source: Anthropic's stable APT repository
+
+Run manually from **Actions → Build and publish Claude Desktop RPM → Run workflow**. The optional `force` input rebuilds and updates an already-published version.
