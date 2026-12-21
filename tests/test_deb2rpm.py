@@ -101,6 +101,11 @@ class DebianMetadataTests(unittest.TestCase):
         result = rpm_changelog(source, "1.2.3", "1")
         self.assertIn("* Tue Dec 01 2026 Anthropic Release Bot <release@example.com> - 1.2.3-1", result)
         self.assertIn("- Improve desktop integration.", result)
+        self.assertRegex(
+            result,
+            r"\\* .* Ehab El-Gedawy <ehabsas@gmail\\.com> - 1\\.2\\.3-1\\n"
+            r"- Build and package Claude Desktop for Fedora from Anthropic's official DEB\\.",
+        )
 
 
 if __name__ == "__main__":
