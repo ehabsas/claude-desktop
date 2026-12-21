@@ -1,0 +1,153 @@
+name: Build and publish Claude Desktop RPM
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Rebuild and update the GitHub Release even if this version was already published
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: claude-desktop-release
+  cancel-in-progress: false
+
+jobs:
+  discover:
+    name: Discover stable upstream release
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.upstream.outputs.version }}
+      already_released: ${{ steps.release-check.outputs.already_released }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Discover upstream DEB version and checksum
+        id: upstream
+        run: python3 scripts/fetch_deb.py --metadata-only --github-output "$GITHUB_OUTPUT"
+      - name: Avoid rebuilding an existing release
+        id: release-check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.upstream.outputs.version }}
+        run: |
+          if gh release view "v${VERSION}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            echo "already_released=true" >> "$GITHUB_OUTPUT"
+            echo "Release v${VERSION} already exists."
+          else
+            echo "already_released=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    name: Fedora ${{ matrix.fedora }} x86_64
+    needs: discover
+    if: needs.discover.outputs.already_released != 'true' || inputs.force == true
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        fedora: ["44", "45"]
+    container:
+      image: fedora:${{ matrix.fedora }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install RPM build tools
+        run: |
+          dnf -y install \
+            binutils \
+            ca-certificates \
+            coreutils \
+            findutils \
+            gzip \
+            make \
+            python3 \
+            rpm-build \
+            tar \
+            xz \
+            zstd
+          dnf clean all
+      - name: Download and verify upstream DEB
+        env:
+          VERSION: ${{ needs.discover.outputs.version }}
+        run: |
+          python3 scripts/fetch_deb.py --version "${VERSION}" --output-dir dist
+          test -s dist/claude-desktop_*.deb
+      - name: Generate SPEC and changelog from DEB
+        run: |
+          python3 scripts/deb2rpm.py dist/claude-desktop_*.deb --output-dir dist
+          test -s dist/claude-desktop.spec
+      - name: Build RPM and SRPM
+        run: |
+          mkdir -p rpmbuild/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
+          cp dist/data.tar.* rpmbuild/SOURCES/
+          cp dist/claude-desktop.spec rpmbuild/SPECS/
+          rpmbuild -ba \
+            --define "_topdir $PWD/rpmbuild" \
+            --define "_sourcedir $PWD/rpmbuild/SOURCES" \
+            rpmbuild/SPECS/claude-desktop.spec
+      - name: Verify RPM metadata and Fedora dependencies
+        run: |
+          mapfile -t rpms < <(find rpmbuild/RPMS -type f -name '*.rpm' -print)
+          test "${#rpms[@]}" -eq 1
+          bash scripts/validate-rpm.sh "${rpms[0]}"
+          srpms=(rpmbuild/SRPMS/*.src.rpm)
+          test -s "${srpms[0]}"
+      - name: Prepare release files
+        env:
+          FEDORA: ${{ matrix.fedora }}
+        run: |
+          mkdir -p release
+          cp rpmbuild/RPMS/*/*.rpm "release/"
+          cp rpmbuild/SRPMS/*.src.rpm "release/"
+          cp dist/claude-desktop.spec dist/upstream.json dist/claude-desktop.changes release/
+          (
+            cd release
+            sha256sum *.rpm *.spec *.json *.changes > SHA256SUMS
+          )
+      - uses: actions/upload-artifact@v4
+        with:
+          name: claude-desktop-fc${{ matrix.fedora }}
+          path: release/*
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Publish GitHub Release
+    needs: [discover, build]
+    if: needs.discover.outputs.already_released != 'true' || inputs.force == true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: claude-desktop-fc*
+          path: release
+          merge-multiple: true
+      - name: Combine checksums and release notes
+        run: |
+          cd release
+          sha256sum *.rpm *.spec *.json *.changes > SHA256SUMS
+          cp claude-desktop.changes RELEASE_NOTES.md
+      - name: Publish versioned GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.discover.outputs.version }}
+          name: Claude Desktop ${{ needs.discover.outputs.version }}
+          body_path: release/RELEASE_NOTES.md
+          files: |
+            release/*.rpm
+            release/*.src.rpm
+            release/*.spec
+            release/*.json
+            release/*.changes
+            release/SHA256SUMS
+          fail_on_unmatched_files: true
+          draft: false
+          prerelease: false
