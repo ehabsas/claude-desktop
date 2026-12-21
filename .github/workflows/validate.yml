@@ -1,0 +1,32 @@
+name: Validate packaging
+
+on:
+  push:
+    branches: ["main", "automation/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "stable"
+      - name: Install actionlint
+        run: go install github.com/rhysd/actionlint/cmd/actionlint@latest
+      - name: Validate workflow syntax
+        run: "$HOME/go/bin/actionlint"
+      - name: Compile Python scripts
+        run: python -m py_compile scripts/*.py tests/*.py
+      - name: Run regression tests
+        run: python -m unittest discover -s tests -v
+      - name: Validate shell scripts
+        run: bash -n scripts/*.sh
