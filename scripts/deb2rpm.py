@@ -124,6 +124,7 @@ FEDORA_PACKAGE_MAP = {
     "dbus": "dbus",
     "dbus-session-bus": "dbus",
     "default-dbus-session-bus": "dbus",
+    "kde-cli-tools": "kde-cli-tools",
 }
 
 def split_dependency_groups(value, separator):
