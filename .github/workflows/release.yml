@@ -55,63 +55,50 @@ jobs:
       fail-fast: false
       matrix:
         fedora: ["44", "45"]
-    container:
-      image: fedora:${{ matrix.fedora }}
     steps:
       - uses: actions/checkout@v4
-      - name: Install RPM build tools
-        run: |
-          dnf -y install \
-            binutils \
-            ca-certificates \
-            coreutils \
-            findutils \
-            gzip \
-            make \
-            python3 \
-            rpm-build \
-            tar \
-            xz \
-            zstd
-          dnf clean all
-      - name: Download and verify upstream DEB
-        env:
-          VERSION: ${{ needs.discover.outputs.version }}
-        run: |
-          python3 scripts/fetch_deb.py --version "${VERSION}" --output-dir dist
-          test -s dist/claude-desktop_*.deb
-      - name: Generate SPEC and changelog from DEB
-        run: |
-          python3 scripts/deb2rpm.py dist/claude-desktop_*.deb --output-dir dist
-          test -s dist/claude-desktop.spec
-      - name: Build RPM and SRPM
-        run: |
-          mkdir -p rpmbuild/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
-          cp dist/data.tar.* rpmbuild/SOURCES/
-          cp dist/claude-desktop.spec rpmbuild/SPECS/
-          rpmbuild -ba \
-            --define "_topdir $PWD/rpmbuild" \
-            --define "_sourcedir $PWD/rpmbuild/SOURCES" \
-            rpmbuild/SPECS/claude-desktop.spec
-      - name: Verify RPM metadata and Fedora dependencies
-        run: |
-          mapfile -t rpms < <(find rpmbuild/RPMS -type f -name '*.rpm' -print)
-          test "${#rpms[@]}" -eq 1
-          bash scripts/validate-rpm.sh "${rpms[0]}"
-          srpms=(rpmbuild/SRPMS/*.src.rpm)
-          test -s "${srpms[0]}"
-      - name: Prepare release files
+      - name: Build and validate inside Fedora ${{ matrix.fedora }}
         env:
           FEDORA: ${{ matrix.fedora }}
+          VERSION: ${{ needs.discover.outputs.version }}
         run: |
-          mkdir -p release
-          cp rpmbuild/RPMS/*/*.rpm "release/"
-          cp rpmbuild/SRPMS/*.src.rpm "release/"
-          cp dist/claude-desktop.spec dist/upstream.json dist/claude-desktop.changes release/
-          (
-            cd release
-            sha256sum *.rpm *.spec *.json *.changes > SHA256SUMS
-          )
+          docker run --rm \
+            -e VERSION="${VERSION}" \
+            -e FEDORA="${FEDORA}" \
+            -v "${GITHUB_WORKSPACE}:/work" \
+            -w /work \
+            "fedora:${FEDORA}" \
+            bash -euxo pipefail -c '
+              dnf -y install binutils ca-certificates coreutils dnf-plugins-core findutils gzip make python3 rpm-build tar xz zstd
+              dnf clean all
+
+              python3 scripts/fetch_deb.py --version "${VERSION}" --output-dir dist
+              python3 scripts/deb2rpm.py dist/claude-desktop_*.deb --output-dir dist
+
+              mkdir -p rpmbuild/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
+              cp dist/data.tar.* rpmbuild/SOURCES/
+              cp dist/claude-desktop.spec rpmbuild/SPECS/
+              rpmbuild -ba \
+                --define "_topdir /work/rpmbuild" \
+                --define "_sourcedir /work/rpmbuild/SOURCES" \
+                /work/rpmbuild/SPECS/claude-desktop.spec
+
+              mapfile -t rpms < <(find rpmbuild/RPMS -type f -name "*.rpm" -print)
+              test "${#rpms[@]}" -eq 1
+              bash scripts/validate-rpm.sh "${rpms[0]}"
+              srpms=(rpmbuild/SRPMS/*.src.rpm)
+              test -s "${srpms[0]}"
+
+              mkdir -p release
+              cp rpmbuild/RPMS/*/*.rpm release/
+              cp rpmbuild/SRPMS/*.src.rpm release/
+              cp dist/claude-desktop.spec dist/upstream.json release/
+              cp dist/claude-desktop.changes release/
+              (
+                cd release
+                sha256sum *.rpm *.spec *.json *.changes > SHA256SUMS
+              )
+            '
       - uses: actions/upload-artifact@v4
         with:
           name: claude-desktop-fc${{ matrix.fedora }}
