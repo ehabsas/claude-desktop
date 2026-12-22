@@ -35,10 +35,10 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.13"
-      - name: Discover newest amd64 package from its APT index
+      - name: Discover newest amd64 package
         id: amd64
         run: python3 scripts/fetch_deb.py --architecture amd64 --metadata-only --output-dir dist/amd64 --github-output "$GITHUB_OUTPUT"
-      - name: Discover newest arm64 package from its APT index
+      - name: Discover newest arm64 package
         id: arm64
         run: python3 scripts/fetch_deb.py --architecture arm64 --metadata-only --output-dir dist/arm64 --github-output "$GITHUB_OUTPUT"
       - name: Require matching upstream versions
@@ -63,147 +63,116 @@ jobs:
           trap 'rm -f "${response_file}"' EXIT
           if gh api --include "repos/${GITHUB_REPOSITORY}/releases/tags/v${VERSION}" >"${response_file}" 2>&1; then
             echo "already_released=true" >> "$GITHUB_OUTPUT"
-            echo "Release v${VERSION} already exists."
           elif grep -Eq '^HTTP/[0-9.]+ 404([[:space:]]|$)' "${response_file}"; then
             echo "already_released=false" >> "$GITHUB_OUTPUT"
-            echo "Release v${VERSION} does not exist yet."
           else
             cat "${response_file}" >&2
-            echo "Unable to determine whether release v${VERSION} exists." >&2
             exit 1
           fi
 
-  build:
-    name: Fedora ${{ matrix.fedora }} ${{ matrix.rpm_arch }}
+  source:
+    name: Generate one universal SPEC and SRPM
     needs: discover
     if: github.event_name == 'push' || needs.discover.outputs.already_released != 'true' || github.event.inputs.force == 'true'
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - fedora: "44"
-            image_digest: "sha256:15da97ed9aa94dd3d92c3925eb89520f6c80e07ea7ee24cba848d1f8b6912b3e"
-            deb_arch: amd64
-            rpm_arch: x86_64
-            runner: ubuntu-latest
-          - fedora: "45"
-            image_digest: "sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c"
-            deb_arch: amd64
-            rpm_arch: x86_64
-            runner: ubuntu-latest
-          - fedora: "44"
-            image_digest: "sha256:15da97ed9aa94dd3d92c3925eb89520f6c80e07ea7ee24cba848d1f8b6912b3e"
-            deb_arch: arm64
-            rpm_arch: aarch64
-            runner: ubuntu-24.04-arm
-          - fedora: "45"
-            image_digest: "sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c"
-            deb_arch: arm64
-            rpm_arch: aarch64
-            runner: ubuntu-24.04-arm
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - name: Build and validate inside Fedora ${{ matrix.fedora }}
+      - name: Build one SRPM containing both architecture payloads
         env:
-          FEDORA: ${{ matrix.fedora }}
-          FEDORA_DIGEST: ${{ matrix.image_digest }}
-          DEB_ARCH: ${{ matrix.deb_arch }}
-          RPM_ARCH: ${{ matrix.rpm_arch }}
           VERSION: ${{ needs.discover.outputs.version }}
+          FEDORA_DIGEST: "sha256:15da97ed9aa94dd3d92c3925eb89520f6c80e07ea7ee24cba848d1f8b6912b3e"
         run: |
+          mkdir -p source-artifact
           docker run --rm \
             -e VERSION="${VERSION}" \
-            -e FEDORA="${FEDORA}" \
-            -e DEB_ARCH="${DEB_ARCH}" \
-            -e RPM_ARCH="${RPM_ARCH}" \
             -v "${GITHUB_WORKSPACE}:/work" \
             -w /work \
             "fedora@${FEDORA_DIGEST}" \
             bash -euxo pipefail -c '
               timeout 600s dnf --setopt=timeout=30 --setopt=retries=2 -y upgrade --refresh
-              timeout 600s dnf --setopt=timeout=30 --setopt=retries=2 -y install binutils ca-certificates coreutils dnf-plugins-core dpkg findutils grep gnupg2 sed gzip make python3 rpm-build tar xz zstd
+              timeout 600s dnf --setopt=timeout=30 --setopt=retries=2 -y install binutils ca-certificates coreutils dnf-plugins-core dpkg findutils grep gnupg2 gzip make python3 rpm-build tar xz zstd
               dnf clean all
-
-              python3 scripts/fetch_deb.py --architecture "${DEB_ARCH}" --version "${VERSION}" --output-dir dist
-              python3 scripts/deb2rpm.py dist/claude-desktop_*.deb --output-dir dist
-
+              python3 scripts/fetch_deb.py --architecture amd64 --version "${VERSION}" --output-dir dist/amd64
+              python3 scripts/fetch_deb.py --architecture arm64 --version "${VERSION}" --output-dir dist/arm64
+              python3 scripts/deb2rpm-universal.py \
+                dist/amd64/claude-desktop_*.deb dist/arm64/claude-desktop_*.deb \
+                --metadata-amd64 dist/amd64/upstream.json \
+                --metadata-arm64 dist/arm64/upstream.json --output-dir dist
               mkdir -p rpmbuild/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
-              cp dist/data.tar.* rpmbuild/SOURCES/
+              mapfile -t sources < <(find dist -maxdepth 1 -type f -name "claude-desktop-*-data.tar*" -print)
+              test "${#sources[@]}" -eq 2
+              cp "${sources[@]}" rpmbuild/SOURCES/
               cp dist/claude-desktop.spec rpmbuild/SPECS/
-              rpmbuild -ba \
-                --define "_topdir /work/rpmbuild" \
-                --define "_sourcedir /work/rpmbuild/SOURCES" \
-                /work/rpmbuild/SPECS/claude-desktop.spec
-
-              mapfile -t rpms < <(find rpmbuild/RPMS -type f -name "*.rpm" -print)
-              test "${#rpms[@]}" -eq 1
-              test "$(rpm -qp --qf "%{ARCH}" "${rpms[0]}")" = "${RPM_ARCH}"
-              bash scripts/validate-rpm.sh "${rpms[0]}" "${RPM_ARCH}"
+              rpmbuild -bs --define "_topdir /work/rpmbuild" --define "_sourcedir /work/rpmbuild/SOURCES" /work/rpmbuild/SPECS/claude-desktop.spec
               shopt -s nullglob
               srpms=(rpmbuild/SRPMS/*.src.rpm)
               test "${#srpms[@]}" -eq 1
               test -s "${srpms[0]}"
-
-              suffix="fc${FEDORA}-${RPM_ARCH}"
-              srpm_base=$(rpm -qp --qf "%{NAME}-%{VERSION}-%{RELEASE}" "${srpms[0]}")
-              mkdir -p release
-              cp "${rpms[0]}" release/
-              if [[ "${FEDORA}" == "44" ]]; then
-                cp "${srpms[0]}" "release/${srpm_base}.${RPM_ARCH}.src.rpm"
-              fi
-              cp dist/claude-desktop.spec "release/claude-desktop-${suffix}.spec"
-              cp dist/upstream.json "release/claude-desktop-${suffix}.json"
-              cp dist/claude-desktop.changes "release/claude-desktop-${suffix}.changes"
-              (
-                cd release
-                sha256sum ./*.rpm ./*.spec ./*.json ./*.changes > SHA256SUMS
-              )
+              rpm -qpl "${srpms[0]}" | grep -Fq "claude-desktop-amd64-data.tar"
+              rpm -qpl "${srpms[0]}" | grep -Fq "claude-desktop-arm64-data.tar"
+              cp "${srpms[0]}" source-artifact/
+              cp dist/claude-desktop.spec dist/claude-desktop.changes dist/upstream.json source-artifact/
+              cd source-artifact
+              sha256sum ./*.src.rpm ./*.spec ./*.json ./*.changes > SHA256SUMS
+              sha256sum --check SHA256SUMS
             '
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: claude-desktop-fc${{ matrix.fedora }}-${{ matrix.rpm_arch }}
-          path: release/*
+          name: claude-desktop-source
+          path: source-artifact/*
           if-no-files-found: error
           retention-days: 14
 
-
-  srpm-cross-build:
-    name: Rebuild Fedora 44 SRPM on Fedora 45 ${{ matrix.rpm_arch }}
-    needs: [discover, build]
+  build:
+    name: Rebuild Fedora ${{ matrix.fedora }} ${{ matrix.rpm_arch }}
+    needs: [discover, source]
     if: github.event_name == 'push' || needs.discover.outputs.already_released != 'true' || github.event.inputs.force == 'true'
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
-          - rpm_arch: x86_64
+          - fedora: "44"
+            image_digest: "sha256:15da97ed9aa94dd3d92c3925eb89520f6c80e07ea7ee24cba848d1f8b6912b3e"
+            rpm_arch: x86_64
             runner: ubuntu-latest
-          - rpm_arch: aarch64
+          - fedora: "45"
+            image_digest: "sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c"
+            rpm_arch: x86_64
+            runner: ubuntu-latest
+          - fedora: "44"
+            image_digest: "sha256:15da97ed9aa94dd3d92c3925eb89520f6c80e07ea7ee24cba848d1f8b6912b3e"
+            rpm_arch: aarch64
+            runner: ubuntu-24.04-arm
+          - fedora: "45"
+            image_digest: "sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c"
+            rpm_arch: aarch64
             runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - name: Download the Fedora 44 SRPM for this architecture
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: claude-desktop-fc44-${{ matrix.rpm_arch }}
+          name: claude-desktop-source
           path: package
-      - name: Rebuild the Fedora 44 SRPM on Fedora 45
+      - name: Rebuild the identical SRPM on Fedora ${{ matrix.fedora }}
         env:
+          FEDORA: ${{ matrix.fedora }}
           RPM_ARCH: ${{ matrix.rpm_arch }}
-          FEDORA_DIGEST: "sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c"
+          FEDORA_DIGEST: ${{ matrix.image_digest }}
         run: |
+          mkdir -p release
           mapfile -t srpms < <(find package -maxdepth 1 -type f -name '*.src.rpm' -print)
           test "${#srpms[@]}" -eq 1
           docker run --rm \
-            -e RPM_ARCH="${RPM_ARCH}" \
+            -e FEDORA="${FEDORA}" -e RPM_ARCH="${RPM_ARCH}" \
             -v "${GITHUB_WORKSPACE}/package:/package:ro" \
+            -v "${GITHUB_WORKSPACE}/release:/release" \
             -v "${GITHUB_WORKSPACE}/scripts/validate-rpm.sh:/validate-rpm.sh:ro" \
             "fedora@${FEDORA_DIGEST}" \
             bash -euxo pipefail -c '
@@ -217,9 +186,16 @@ jobs:
               test "${#rpms[@]}" -eq 1
               test "$(rpm -qp --qf "%{ARCH}" "${rpms[0]}")" = "${RPM_ARCH}"
               release=$(rpm -qp --qf "%{RELEASE}" "${rpms[0]}")
-              [[ "${release}" == *.fc45 ]]
+              [[ "${release}" == *.fc${FEDORA} ]]
               bash /validate-rpm.sh "${rpms[0]}" "${RPM_ARCH}"
+              cp "${rpms[0]}" /release/
             '
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: claude-desktop-fc${{ matrix.fedora }}-${{ matrix.rpm_arch }}
+          path: release/*.rpm
+          if-no-files-found: error
+          retention-days: 14
 
   install-test:
     name: Install and smoke-test Fedora ${{ matrix.fedora }} ${{ matrix.rpm_arch }}
@@ -251,18 +227,16 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - name: Download RPM built for this Fedora target
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: claude-desktop-fc${{ matrix.fedora }}-${{ matrix.rpm_arch }}
           path: package
       - name: Install and smoke-test RPM inside Fedora
         env:
-          FEDORA: ${{ matrix.fedora }}
           FEDORA_DIGEST: ${{ matrix.image_digest }}
           RPM_ARCH: ${{ matrix.rpm_arch }}
         run: |
-          mapfile -t rpms < <(find package -maxdepth 1 -type f -name '*.rpm' ! -name '*.src.rpm' -print)
+          mapfile -t rpms < <(find package -maxdepth 1 -type f -name '*.rpm' -print)
           test "${#rpms[@]}" -eq 1
           docker run --rm \
             -e RPM_ARCH="${RPM_ARCH}" \
@@ -273,7 +247,7 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: [discover, build, srpm-cross-build, install-test]
+    needs: [discover, source, build, install-test]
     permissions:
       contents: write
     if: github.event_name != 'push' && (needs.discover.outputs.already_released != 'true' || github.event.inputs.force == 'true')
@@ -282,18 +256,19 @@ jobs:
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
+          name: claude-desktop-source
+          path: release
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
           pattern: claude-desktop-fc*
           path: release
           merge-multiple: true
       - name: Combine checksums and release notes
         run: |
           cd release
-          shopt -s nullglob
-          changes=(./*.changes)
-          test "${#changes[@]}" -gt 0
-          sha256sum ./*.rpm ./*.spec ./*.json ./*.changes > SHA256SUMS
+          sha256sum ./*.rpm ./*.src.rpm ./*.spec ./*.json ./*.changes > SHA256SUMS
           sha256sum --check SHA256SUMS
-          cp "${changes[0]}" RELEASE_NOTES.md
+          cp ./*.changes RELEASE_NOTES.md
       - name: Publish versioned GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
@@ -302,6 +277,7 @@ jobs:
           body_path: release/RELEASE_NOTES.md
           files: |
             release/*.rpm
+            release/*.src.rpm
             release/*.spec
             release/*.json
             release/*.changes
