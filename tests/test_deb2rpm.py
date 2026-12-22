@@ -144,6 +144,12 @@ class DebianMetadataTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Debian and RPM package versions are not directly comparable"):
             convert_debian_dependencies({"Depends": "xdg-utils (>= 1.0)"})
 
+    def test_reports_all_unmapped_dependencies_in_one_error(self):
+        with self.assertRaises(RuntimeError) as raised:
+            convert_debian_dependencies({"Depends": "libunknown0, libunknown1"})
+        self.assertIn("libunknown0", str(raised.exception))
+        self.assertIn("libunknown1", str(raised.exception))
+
     def test_or_dependency_keeps_all_mapped_alternatives(self):
         result = convert_debian_dependencies({"Depends": "xdg-utils | kde-cli-tools"})
         self.assertEqual(result, ["Requires: (xdg-utils or kde-cli-tools)"])

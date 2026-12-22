@@ -309,9 +309,11 @@ def split_dependency_groups(value, separator):
 
 def convert_debian_dependencies(fields, package_resolver=None):
     lines = []
+    errors = []
     for field_name, rpm_tag in (("Pre-Depends", "Requires(pre)"), ("Depends", "Requires")):
         for group in split_dependency_groups(fields.get(field_name, ""), ","):
             alternatives = []
+            group_errors = []
             atoms = split_dependency_groups(group, "|")
             for atom in atoms:
                 atom = re.sub(r"\s*\[[^\]]*\]", "", atom)
@@ -322,37 +324,46 @@ def convert_debian_dependencies(fields, package_resolver=None):
                     atom,
                 )
                 if not match:
-                    raise RuntimeError(f"Unsupported Debian dependency expression: {atom}")
+                    group_errors.append(f"Unsupported Debian dependency expression: {atom}")
+                    continue
                 deb_name, operator, deb_version = match.groups()
                 fedora_name = FEDORA_PACKAGE_MAP.get(deb_name)
                 if not fedora_name and package_resolver:
                     fedora_name = package_resolver(deb_name)
                 if not fedora_name:
                     if len(atoms) > 1:
-                        raise RuntimeError(
+                        group_errors.append(
                             f"Cannot safely translate OR dependency group {group!r}: "
                             f"no Fedora mapping for alternative {deb_name!r}."
                         )
-                    raise RuntimeError(
-                        f"No Fedora package mapping for Debian dependency {deb_name}; "
-                        "add an explicit mapping instead of emitting a Debian package name."
-                    )
+                    else:
+                        group_errors.append(
+                            f"No Fedora package mapping for Debian dependency {deb_name}; "
+                            "add an explicit mapping instead of emitting a Debian package name."
+                        )
+                    continue
                 if operator:
                     if deb_name not in SHARED_LIBRARY_DEBIAN_PACKAGES:
-                        raise RuntimeError(
+                        group_errors.append(
                             f"Cannot safely translate versioned Debian dependency {deb_name} "
                             f"({operator} {deb_version.strip()}) to a Fedora RPM version; "
                             "Debian and RPM package versions are not directly comparable."
                         )
+                        continue
                     print(
                         f"[INFO] Keeping {fedora_name} as an unversioned requirement for "
                         f"{deb_name}; RPM's ELF dependency generator enforces the required ABI.",
                         file=sys.stderr,
                     )
                 alternatives.append(fedora_name)
+            if group_errors:
+                errors.extend(f"{field_name}: {error}" for error in group_errors)
+                continue
             if alternatives:
                 expression = alternatives[0] if len(alternatives) == 1 else "(" + " or ".join(alternatives) + ")"
                 lines.append(f"{rpm_tag}: {expression}")
+    if errors:
+        raise RuntimeError("Debian dependency conversion failed:\n" + "\n".join(f"- {error}" for error in errors))
     return lines
 
 
