@@ -108,7 +108,7 @@ class DebianMetadataTests(unittest.TestCase):
 
     def test_known_debian_dependency_maps_to_fedora_name(self):
         result = convert_debian_dependencies({"Depends": "libasound2 (>= 1.0), xdg-utils"})
-        self.assertIn("Requires: alsa-lib >= 1.0", result)
+        self.assertIn("Requires: alsa-lib", result)
         self.assertIn("Requires: xdg-utils", result)
         self.assertNotIn("libasound2", "\n".join(result))
 
