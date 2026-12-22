@@ -272,13 +272,19 @@ SHARED_LIBRARY_DEBIAN_PACKAGES = {
 
 
 
-def resolve_fedora_package(debian_name):
-    """Resolve a Debian dependency through Fedora RPM Provides metadata."""
-    result = run(
-        ["dnf", "-q", "repoquery", "--available", "--whatprovides", debian_name, "--qf", "%{name}"],
-        capture=True,
-        timeout=120,
-    )
+def resolve_fedora_package(debian_name, rpm_arch=None, fedora_version=None):
+    """Resolve a Debian dependency against the requested Fedora release and architecture."""
+    command = ["dnf"]
+    if fedora_version:
+        if str(fedora_version) not in {"44", "45"}:
+            raise RuntimeError(f"Unsupported Fedora release for dependency lookup: {fedora_version}")
+        command.extend(["--releasever", str(fedora_version)])
+    if rpm_arch:
+        if rpm_arch not in {"x86_64", "aarch64"}:
+            raise RuntimeError(f"Unsupported RPM architecture for dependency lookup: {rpm_arch}")
+        command.extend(["--forcearch", rpm_arch])
+    command.extend(["-q", "repoquery", "--available", "--whatprovides", debian_name, "--qf", "%{name}"])
+    result = run(command, capture=True, timeout=120)
     candidates = sorted({line.strip() for line in result.stdout.splitlines() if line.strip()})
     if debian_name in candidates:
         return debian_name
@@ -445,6 +451,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("deb")
     parser.add_argument("-o", "--output-dir", default="dist")
+    parser.add_argument("--fedora-version", choices=("44", "45"))
     args = parser.parse_args()
     deb = Path(args.deb).resolve()
     out = Path(args.output_dir).resolve()
@@ -498,7 +505,14 @@ def main():
 
     changelog = rpm_changelog(extract_changelog(data_archive), version, release)
     (out / "claude-desktop.changes").write_text(changelog, encoding="utf-8")
-    dependency_lines = "\n".join(convert_debian_dependencies(fields, package_resolver=resolve_fedora_package))
+    dependency_lines = "\n".join(
+        convert_debian_dependencies(
+            fields,
+            package_resolver=lambda name: resolve_fedora_package(
+                name, rpm_arch=rpm_arch, fedora_version=args.fedora_version
+            ),
+        )
+    )
     spec = f"""Name:           claude-desktop
 Version:        {version}
 Release:        {release}%{{?dist}}

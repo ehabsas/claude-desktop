@@ -12,9 +12,12 @@ from pathlib import Path
 RPM_ARCHES = (("amd64", "x86_64"), ("arm64", "aarch64"))
 
 
-def run_converter(deb, output, expected_arch):
+def run_converter(deb, output, expected_arch, fedora_version):
     subprocess.run(
-        [sys.executable, str(Path(__file__).with_name("deb2rpm.py")), str(deb), "--output-dir", str(output)],
+        [
+            sys.executable, str(Path(__file__).with_name("deb2rpm.py")), str(deb),
+            "--output-dir", str(output), "--fedora-version", str(fedora_version),
+        ],
         check=True,
     )
     spec = (output / "claude-desktop.spec").read_text(encoding="utf-8")
@@ -83,24 +86,28 @@ def main():
     with tempfile.TemporaryDirectory(prefix="claude-universal-spec-") as temporary:
         root = Path(temporary)
         parsed = {}
-        for deb_arch, rpm_arch in RPM_ARCHES:
-            parsed[rpm_arch] = run_converter(debs[deb_arch], root / deb_arch, rpm_arch)
+        for fedora_version in ("44", "45"):
+            for deb_arch, rpm_arch in RPM_ARCHES:
+                parsed[(fedora_version, rpm_arch)] = run_converter(
+                    debs[deb_arch], root / f"fc{fedora_version}-{deb_arch}", rpm_arch, fedora_version
+                )
 
-        x86 = parsed["x86_64"]
-        arm = parsed["aarch64"]
-        for key in ("Name", "Version", "Release"):
-            if x86["metadata"][key] != arm["metadata"][key]:
-                raise RuntimeError(f"Architecture DEBs disagree on {key}")
-        if x86["description"] != arm["description"]:
-            raise RuntimeError("Architecture DEBs have different package descriptions")
-        if x86["changelog"] != arm["changelog"]:
-            raise RuntimeError("Architecture DEBs produced different RPM changelogs")
+        reference = parsed[("44", "x86_64")]
+        for (fedora_version, rpm_arch), item in parsed.items():
+            for key in ("Name", "Version", "Release"):
+                if item["metadata"][key] != reference["metadata"][key]:
+                    raise RuntimeError(f"DEB SPECs disagree on {key} for Fedora {fedora_version} {rpm_arch}")
+            if item["description"] != reference["description"]:
+                raise RuntimeError(f"DEB descriptions differ for Fedora {fedora_version} {rpm_arch}")
+            if item["changelog"] != reference["changelog"]:
+                raise RuntimeError(f"DEB changelogs differ for Fedora {fedora_version} {rpm_arch}")
+        x86 = parsed[("44", "x86_64")]
 
         source_names = {}
         for deb_arch, rpm_arch in RPM_ARCHES:
-            source_name = f"claude-desktop-{deb_arch}-{parsed[rpm_arch]['source']}"
+            source_name = f"claude-desktop-{deb_arch}-{reference['source']}"
             source_names[rpm_arch] = source_name
-            source_path = root / deb_arch / parsed[rpm_arch]["source"]
+            source_path = root / f"fc44-{deb_arch}" / reference["source"]
             (output / source_name).write_bytes(source_path.read_bytes())
 
         header = x86["header"]
@@ -113,26 +120,31 @@ def main():
         header = re.sub(
             r"(?m)^(?:Requires(?:\([^)]*\))?|Provides|Conflicts|Obsoletes):.*\n", "", header
         )
-        for rpm_arch in ("x86_64", "aarch64"):
-            header += "\n" + architecture_block(rpm_arch, parsed[rpm_arch]["dependencies"]) + "\n"
+        for fedora_version in ("44", "45"):
+            header += f"\n%if 0%{{?fedora}} == {fedora_version}\n"
+            for rpm_arch in ("x86_64", "aarch64"):
+                header += architecture_block(
+                    rpm_arch, parsed[(fedora_version, rpm_arch)]["dependencies"]
+                ) + "\n"
+            header += "%endif\n"
 
         install = "\n".join([
             "mkdir -p %{buildroot}",
-            architecture_block("x86_64", [parsed["x86_64"]["install"].replace("%{SOURCE0}", "%{SOURCE0}")]),
-            architecture_block("aarch64", [parsed["aarch64"]["install"].replace("%{SOURCE0}", "%{SOURCE1}")]),
+            architecture_block("x86_64", [parsed[("44", "x86_64")]["install"].replace("%{SOURCE0}", "%{SOURCE0}")]),
+            architecture_block("aarch64", [parsed[("44", "aarch64")]["install"].replace("%{SOURCE0}", "%{SOURCE1}")]),
         ])
         files = "\n".join([
-            architecture_block("x86_64", parsed["x86_64"]["files"].splitlines()),
-            architecture_block("aarch64", parsed["aarch64"]["files"].splitlines()),
+            architecture_block("x86_64", parsed[("44", "x86_64")]["files"].splitlines()),
+            architecture_block("aarch64", parsed[("44", "aarch64")]["files"].splitlines()),
         ])
         spec = (
             header.rstrip() + "\n\n%description\n" + x86["description"].strip()
             + "\n\n%prep\n\n%build\n\n%install\n" + install
             + "\n\n%files\n" + files
-            + "\n\n%changelog\n" + x86["changelog"] + "\n"
+            + "\n\n%changelog\n" + reference["changelog"] + "\n"
         )
         (output / "claude-desktop.spec").write_text(spec, encoding="utf-8")
-        (output / "claude-desktop.changes").write_text(x86["changelog"] + "\n", encoding="utf-8")
+        (output / "claude-desktop.changes").write_text(reference["changelog"] + "\n", encoding="utf-8")
 
         metadata = {}
         for deb_arch, rpm_arch in RPM_ARCHES:
@@ -151,7 +163,7 @@ def main():
         )
 
     print(f"SPEC={output / 'claude-desktop.spec'}")
-    print(f"VERSION={x86['metadata']['Version']}")
+    print(f"VERSION={reference['metadata']['Version']}")
     print(f"SOURCES={source_names['x86_64']},{source_names['aarch64']}")
 
 
