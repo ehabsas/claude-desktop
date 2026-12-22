@@ -17,8 +17,8 @@ if rpm -q claude-desktop >/dev/null 2>&1; then
     exit 1
 fi
 
-dnf upgrade --refresh --assumeyes
-dnf install --assumeyes coreutils grep
+timeout 600s dnf --setopt=timeout=30 --setopt=retries=2 upgrade --refresh --assumeyes
+timeout 600s dnf --setopt=timeout=30 --setopt=retries=2 install --assumeyes coreutils grep
 
 log_file=$(mktemp)
 trap 'rm -f "${log_file}"' EXIT
@@ -52,8 +52,8 @@ if rpm -q claude-desktop >/dev/null 2>&1; then
 fi
 
 echo "== Install Claude Desktop and run package smoke tests =="
-dnf install --assumeyes desktop-file-utils
-dnf install --assumeyes "${rpm_file}"
+timeout 600s dnf --setopt=timeout=30 --setopt=retries=2 install --assumeyes desktop-file-utils
+timeout 600s dnf --setopt=timeout=30 --setopt=retries=2 install --assumeyes "${rpm_file}"
 
 rpm -q claude-desktop
 rpm -V claude-desktop
@@ -87,7 +87,7 @@ for desktop_entry in "${desktop_entries[@]}"; do
 done
 
 echo "== Remove the package after successful installation =="
-dnf remove --assumeyes claude-desktop
+timeout 600s dnf --setopt=timeout=30 --setopt=retries=2 remove --assumeyes claude-desktop
 if rpm -q claude-desktop >/dev/null 2>&1; then
     echo "claude-desktop is still installed after DNF removal." >&2
     exit 1
