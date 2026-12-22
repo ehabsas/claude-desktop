@@ -118,6 +118,20 @@ class SignedAptIndexTests(unittest.TestCase):
 
     @patch("scripts.fetch_deb.subprocess.run")
     @patch("scripts.fetch_deb.download_bytes")
+    def test_rejects_additional_untrusted_primary_key(self, download, run):
+        download.side_effect = [b"mixed keyring", self.make_inrelease(b"index")]
+        run.return_value = SimpleNamespace(
+            stdout=(
+                f"pub:::::::::\nfpr:::::::::{FINGERPRINT}:\n"
+                "pub:::::::::\nfpr:::::::::AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:\n"
+            ),
+            returncode=0,
+        )
+        with self.assertRaisesRegex(RuntimeError, "primary fingerprint mismatch"):
+            fetch_deb.verify_signed_index(b"index", "amd64")
+
+    @patch("scripts.fetch_deb.subprocess.run")
+    @patch("scripts.fetch_deb.download_bytes")
     def test_rejects_wrong_anthropic_key_fingerprint(self, download, run):
         download.side_effect = [b"wrong key", self.make_inrelease(b"index")]
         run.return_value = SimpleNamespace(

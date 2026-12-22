@@ -99,15 +99,20 @@ def verify_signed_index(index_bytes, architecture):
             ["gpg", "--batch", "--with-colons", "--show-keys", str(key_path)],
             check=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         ).stdout
-        fingerprints = [
-            line.split(":")[-2].upper()
-            for line in fingerprint.splitlines()
-            if line.startswith("fpr:")
-        ]
-        if KEY_FINGERPRINT not in fingerprints:
+        primary_fingerprints = []
+        expect_primary_fingerprint = False
+        for line in fingerprint.splitlines():
+            if line.startswith("pub:"):
+                expect_primary_fingerprint = True
+            elif line.startswith(("sub:", "uid:", "uat:")):
+                expect_primary_fingerprint = False
+            elif line.startswith("fpr:") and expect_primary_fingerprint:
+                primary_fingerprints.append(line.split(":")[-2].upper())
+                expect_primary_fingerprint = False
+        if primary_fingerprints != [KEY_FINGERPRINT]:
             raise RuntimeError(
-                "Anthropic APT signing-key fingerprint mismatch: "
-                + (", ".join(fingerprints) or "no fingerprint found")
+                "Anthropic APT signing-key primary fingerprint mismatch: "
+                + (", ".join(primary_fingerprints) or "no primary fingerprint found")
             )
 
         subprocess.run(
