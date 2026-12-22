@@ -141,6 +141,7 @@ jobs:
               test -s "${srpms[0]}"
 
               suffix="fc${FEDORA}-${RPM_ARCH}"
+              # shellcheck disable=SC1083 # RPM queryformat uses literal %{FIELD} tokens.
               srpm_base=$(rpm -qp --qf '%{NAME}-%{VERSION}-%{RELEASE}' "${srpms[0]}")
               mkdir -p release
               cp "${rpms[0]}" release/
