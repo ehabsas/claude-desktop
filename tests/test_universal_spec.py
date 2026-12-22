@@ -1,6 +1,13 @@
+import importlib.util
 import unittest
+from pathlib import Path
 
-from scripts.deb2rpm_universal import architecture_block, parse_spec
+module_path = Path(__file__).resolve().parents[1] / "scripts" / "deb2rpm-universal.py"
+spec = importlib.util.spec_from_file_location("deb2rpm_universal", module_path)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+architecture_block = module.architecture_block
+parse_spec = module.parse_spec
 
 
 SPEC = """Name: claude-desktop
