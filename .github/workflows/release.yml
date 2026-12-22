@@ -92,6 +92,8 @@ jobs:
             runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - name: Build and validate inside Fedora ${{ matrix.fedora }}
         env:
           FEDORA: ${{ matrix.fedora }}
@@ -150,7 +152,7 @@ jobs:
 
 
   install-test:
-    name: DNF install transaction Fedora ${{ matrix.fedora }} ${{ matrix.rpm_arch }}
+    name: Install and smoke-test Fedora ${{ matrix.fedora }} ${{ matrix.rpm_arch }}
     needs: [discover, build]
     if: needs.discover.outputs.already_released != 'true' || github.event.inputs.force == 'true'
     runs-on: ${{ matrix.runner }}
@@ -172,12 +174,14 @@ jobs:
             runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - name: Download RPM built for this Fedora target
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: claude-desktop-fc${{ matrix.fedora }}-${{ matrix.rpm_arch }}
           path: package
-      - name: Resolve the complete DNF install transaction without installing
+      - name: Install and smoke-test RPM inside Fedora
         env:
           FEDORA: ${{ matrix.fedora }}
           RPM_ARCH: ${{ matrix.rpm_arch }}

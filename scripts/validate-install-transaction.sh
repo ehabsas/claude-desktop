@@ -48,4 +48,46 @@ if rpm -q claude-desktop >/dev/null 2>&1; then
     exit 1
 fi
 
-echo "DNF successfully resolved the claude-desktop install transaction; nothing was installed."
+echo "== Install Claude Desktop and run package smoke tests =="
+dnf install --assumeyes desktop-file-utils
+dnf install --assumeyes "${rpm_file}"
+
+rpm -q claude-desktop
+rpm -V claude-desktop
+
+mapfile -t package_files < <(rpm -ql claude-desktop)
+if [[ "${#package_files[@]}" -eq 0 ]]; then
+    echo "The installed RPM has no registered files." >&2
+    exit 1
+fi
+
+mapfile -t executables < <(
+    for file in "${package_files[@]}"; do
+        [[ -f "${file}" && -x "${file}" ]] && printf '%s\n' "${file}"
+    done
+)
+if [[ "${#executables[@]}" -eq 0 ]]; then
+    echo "No installed executable was found in the package payload." >&2
+    exit 1
+fi
+
+mapfile -t desktop_entries < <(
+    printf '%s\n' "${package_files[@]}" |
+        grep -E '^/usr/share/applications/[^/]+[.]desktop$' || true
+)
+if [[ "${#desktop_entries[@]}" -eq 0 ]]; then
+    echo "No desktop entry was installed under /usr/share/applications." >&2
+    exit 1
+fi
+for desktop_entry in "${desktop_entries[@]}"; do
+    desktop-file-validate "${desktop_entry}"
+done
+
+echo "== Remove the package after successful installation =="
+dnf remove --assumeyes claude-desktop
+if rpm -q claude-desktop >/dev/null 2>&1; then
+    echo "claude-desktop is still installed after DNF removal." >&2
+    exit 1
+fi
+
+echo "DNF dependency resolution, installation, package verification, desktop integration, and removal all passed."
