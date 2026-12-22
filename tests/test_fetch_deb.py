@@ -124,6 +124,25 @@ class SignedAptIndexTests(unittest.TestCase):
 
     @patch("scripts.fetch_deb.subprocess.run")
     @patch("scripts.fetch_deb.download_bytes")
+    def test_rejects_when_both_inline_and_detached_signatures_fail(self, download, run):
+        index = b"Package: claude-desktop\n"
+        release = b"Origin: Anthropic\nSHA256:\n"
+        download.side_effect = [b"public key", self.make_inrelease(index), release, b"bad detached signature"]
+        self.configure_gpg(run, verification_results=[(1, "BAD InRelease"), (1, "BAD Release")])
+        with self.assertRaisesRegex(RuntimeError, "Neither Anthropic InRelease nor detached Release.gpg"):
+            fetch_deb.verify_signed_index(index, "amd64")
+
+    @patch("scripts.fetch_deb.subprocess.run")
+    @patch("scripts.fetch_deb.download_bytes")
+    def test_accepts_crlf_inrelease_after_signature_verification(self, download, run):
+        index = b"Package: claude-desktop\n"
+        inrelease = self.make_inrelease(index).replace(b"\n", b"\\r\n")
+        download.side_effect = [b"public key", inrelease]
+        self.configure_gpg(run)
+        self.assertEqual(fetch_deb.verify_signed_index(index, "amd64"), "InRelease")
+
+    @patch("scripts.fetch_deb.subprocess.run")
+    @patch("scripts.fetch_deb.download_bytes")
     def test_rejects_packages_digest_mismatch(self, download, run):
         index = b"untrusted index"
         download.side_effect = [b"public key", self.make_inrelease(b"different index")]

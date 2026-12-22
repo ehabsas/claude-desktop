@@ -83,7 +83,7 @@ def download_verified_package(url, target, expected_sha256):
 
 
 def verify_signed_index(index_bytes, architecture):
-    """Verify Anthropic's signed InRelease and the exact Packages index digest."""
+    """Verify signed Anthropic APT metadata and the exact Packages index digest."""
     inrelease_url = BASE + "dists/stable/InRelease"
     key_bytes = download_bytes(KEY_URL)
     inrelease_bytes = download_bytes(inrelease_url)
@@ -167,7 +167,7 @@ def verify_signed_index(index_bytes, architecture):
                 ) from exc
 
     if metadata_source == "InRelease":
-        signed_text = metadata_bytes.decode("utf-8")
+        signed_text = metadata_bytes.decode("utf-8").replace("\r\n", "\n")
         if not signed_text.startswith("-----BEGIN PGP SIGNED MESSAGE-----"):
             raise RuntimeError("Anthropic InRelease is not an inline-signed cleartext document")
         try:
@@ -175,6 +175,7 @@ def verify_signed_index(index_bytes, architecture):
         except IndexError as exc:
             raise RuntimeError("Malformed Anthropic InRelease document") from exc
     else:
+        print("[INFO] InRelease signature did not verify; using independently verified Release.gpg.", file=sys.stderr)
         body = metadata_bytes.decode("utf-8")
 
     release_fields = {}
@@ -295,6 +296,8 @@ def main():
         "url": url,
         "index_url": index_url,
         "inrelease_url": BASE + "dists/stable/InRelease",
+        "release_url": BASE + "dists/stable/Release",
+        "release_signature_url": BASE + "dists/stable/Release.gpg",
         "signing_key_fingerprint": KEY_FINGERPRINT,
         "signed_metadata_source": metadata_source,
     }
