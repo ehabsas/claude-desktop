@@ -69,6 +69,56 @@ def validate_tar_member(member):
         raise RuntimeError(f"Unsupported special file in DEB data archive: {member.name}")
 
 
+def validate_archive_members(members):
+    """Reject duplicate paths and paths that traverse symlink/non-directory parents."""
+    path_types = {}
+    symlink_paths = set()
+    for member in members:
+        path = posixpath.normpath(member.name)
+        if path in ("", "."):
+            continue
+        if member.issym():
+            entry_type = "symlink"
+            symlink_paths.add(path)
+        elif member.islnk():
+            entry_type = "hardlink"
+        elif member.isdir():
+            entry_type = "directory"
+        else:
+            entry_type = "file"
+
+        previous = path_types.get(path)
+        if previous:
+            if previous == "directory" and entry_type == "directory":
+                continue
+            raise RuntimeError(f"Duplicate or conflicting path in DEB data archive: {path}")
+        path_types[path] = entry_type
+
+    for member in members:
+        path = posixpath.normpath(member.name)
+        if path in ("", "."):
+            continue
+        parent = posixpath.dirname(path)
+        while parent not in ("", "."):
+            if parent in symlink_paths:
+                raise RuntimeError(
+                    f"Archive member is nested under a symlink: {member.name} (parent {parent})"
+                )
+            parent_type = path_types.get(parent)
+            if parent_type and parent_type != "directory":
+                raise RuntimeError(
+                    f"Archive member has a non-directory parent: {member.name} (parent {parent})"
+                )
+            parent = posixpath.dirname(parent)
+
+        if member.islnk():
+            target = posixpath.normpath(member.linkname)
+            if path_types.get(target) != "file":
+                raise RuntimeError(
+                    f"Hardlink target is missing or not a regular file: {member.name} -> {member.linkname}"
+                )
+
+
 def archive_listing_name(member):
     """Keep GNU tar's trailing-slash convention for directory entries."""
     return member.name.rstrip("/") + "/" if member.isdir() else member.name
@@ -77,12 +127,14 @@ def archive_listing_name(member):
 def validate_data_archive(data_archive):
     """Validate every tar member before any member is extracted or inspected."""
     names = []
+    members = []
     if str(data_archive).endswith(".tar.zst"):
         process = subprocess.Popen(["zstd", "-dc", str(data_archive)], stdout=subprocess.PIPE)
         try:
             with tarfile.open(fileobj=process.stdout, mode="r|") as archive:
                 for member in archive:
                     validate_tar_member(member)
+                    members.append(member)
                     names.append(archive_listing_name(member))
         finally:
             if process.stdout:
@@ -94,7 +146,9 @@ def validate_data_archive(data_archive):
         with tarfile.open(data_archive, mode="r:*") as archive:
             for member in archive:
                 validate_tar_member(member)
+                members.append(member)
                 names.append(archive_listing_name(member))
+    validate_archive_members(members)
     return names
 
 

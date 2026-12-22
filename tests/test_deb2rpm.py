@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 from scripts.deb2rpm import (
     archive_listing_name,
+    validate_archive_members,
     convert_debian_dependencies,
     control_fields,
     resolve_fedora_package,
@@ -42,6 +43,29 @@ class DebianMetadataTests(unittest.TestCase):
         member = __import__("tarfile").TarInfo("usr/share")
         member.type = __import__("tarfile").DIRTYPE
         self.assertEqual(archive_listing_name(member), "usr/share/")
+
+    def test_archive_rejects_files_nested_under_symlink_directories(self):
+        tarfile = __import__("tarfile")
+        link = tarfile.TarInfo("usr/lib/redirect")
+        link.type = tarfile.SYMTYPE
+        link.linkname = "../share"
+        child = tarfile.TarInfo("usr/lib/redirect/payload")
+        with self.assertRaisesRegex(RuntimeError, "nested under a symlink"):
+            validate_archive_members([link, child])
+
+    def test_archive_rejects_duplicate_file_paths(self):
+        tarfile = __import__("tarfile")
+        first = tarfile.TarInfo("usr/bin/claude")
+        second = tarfile.TarInfo("usr/bin/claude")
+        with self.assertRaisesRegex(RuntimeError, "Duplicate or conflicting path"):
+            validate_archive_members([first, second])
+
+    def test_archive_rejects_files_nested_under_regular_files(self):
+        tarfile = __import__("tarfile")
+        parent = tarfile.TarInfo("usr/lib/claude")
+        child = tarfile.TarInfo("usr/lib/claude/payload")
+        with self.assertRaisesRegex(RuntimeError, "non-directory parent"):
+            validate_archive_members([parent, child])
 
     def test_archive_rejects_parent_directory_traversal(self):
         member = __import__("tarfile").TarInfo("../outside")
