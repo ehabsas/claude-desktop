@@ -133,7 +133,7 @@ jobs:
             "fedora@${FEDORA_DIGEST}" \
             bash -euxo pipefail -c '
               dnf -y upgrade --refresh
-              dnf -y install binutils ca-certificates coreutils dnf-plugins-core findutils gnupg2 gzip make python3 rpm-build tar xz zstd
+              dnf -y install binutils ca-certificates coreutils dnf-plugins-core dpkg findutils gnupg2 gzip make python3 rpm-build tar xz zstd
               dnf clean all
 
               python3 scripts/fetch_deb.py --architecture "${DEB_ARCH}" --version "${VERSION}" --output-dir dist
