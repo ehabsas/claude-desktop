@@ -46,7 +46,7 @@ class SignedAptIndexTests(unittest.TestCase):
         index = b"Package: claude-desktop\nVersion: 1.2.3\n"
         download.side_effect = [b"public key", self.make_inrelease(index)]
         run.return_value = SimpleNamespace(
-            stdout=f"pub:::::::::\\nfpr:::::::::{FINGERPRINT}:\\n",
+            stdout=f"pub:::::::::\nfpr:::::::::{FINGERPRINT}:\n",
             returncode=0,
         )
         fetch_deb.verify_signed_index(index, "amd64")
@@ -59,7 +59,7 @@ class SignedAptIndexTests(unittest.TestCase):
         index = b"untrusted index"
         download.side_effect = [b"public key", self.make_inrelease(b"different index")]
         run.return_value = SimpleNamespace(
-            stdout=f"pub:::::::::\\nfpr:::::::::{FINGERPRINT}:\\n",
+            stdout=f"pub:::::::::\nfpr:::::::::{FINGERPRINT}:\n",
             returncode=0,
         )
         with self.assertRaisesRegex(RuntimeError, "Packages index SHA256 mismatch"):
@@ -70,7 +70,7 @@ class SignedAptIndexTests(unittest.TestCase):
     def test_rejects_wrong_anthropic_key_fingerprint(self, download, run):
         download.side_effect = [b"wrong key", self.make_inrelease(b"index")]
         run.return_value = SimpleNamespace(
-            stdout="pub:::::::::\\nfpr:::::::::AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:\\n",
+            stdout="pub:::::::::\nfpr:::::::::AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:\n",
             returncode=0,
         )
         with self.assertRaisesRegex(RuntimeError, "fingerprint mismatch"):
