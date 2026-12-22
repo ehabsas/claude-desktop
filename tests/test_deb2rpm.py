@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from scripts.deb2rpm import (
+    archive_listing_name,
     convert_debian_dependencies,
     control_fields,
     resolve_fedora_package,
@@ -36,6 +37,11 @@ class DebianMetadataTests(unittest.TestCase):
     def test_debian_version_conversion(self):
         self.assertEqual(rpm_version("1:2.3.4-5"), ("Epoch: 1\n", "2.3.4", "5"))
         self.assertEqual(rpm_version("2.3.4"), ("", "2.3.4", "1"))
+
+    def test_tar_directory_listing_keeps_trailing_slash(self):
+        member = __import__("tarfile").TarInfo("usr/share")
+        member.type = __import__("tarfile").DIRTYPE
+        self.assertEqual(archive_listing_name(member), "usr/share/")
 
     def test_archive_rejects_parent_directory_traversal(self):
         member = __import__("tarfile").TarInfo("../outside")

@@ -9,6 +9,8 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
@@ -86,6 +88,23 @@ def verify_signed_index(index_bytes, architecture):
         body = signed_text.split("\n\n", 1)[1].split("-----BEGIN PGP SIGNATURE-----", 1)[0]
     except IndexError as exc:
         raise RuntimeError("Malformed Anthropic InRelease document") from exc
+
+    release_fields = {}
+    for line in body.splitlines():
+        if line == "SHA256:":
+            break
+        if ":" in line and not line[0].isspace():
+            name, value = line.split(":", 1)
+            release_fields[name.strip()] = value.strip()
+    if release_fields.get("Valid-Until"):
+        try:
+            valid_until = parsedate_to_datetime(release_fields["Valid-Until"])
+            if valid_until.tzinfo is None:
+                valid_until = valid_until.replace(tzinfo=timezone.utc)
+        except (TypeError, ValueError) as exc:
+            raise RuntimeError("Signed InRelease has an invalid Valid-Until field") from exc
+        if datetime.now(timezone.utc) > valid_until:
+            raise RuntimeError("Anthropic signed InRelease metadata has expired")
 
     expected_path = f"main/binary-{architecture}/Packages"
     in_sha256 = False

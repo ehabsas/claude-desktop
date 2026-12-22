@@ -1,4 +1,6 @@
 import hashlib
+from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -28,12 +30,14 @@ class DebianVersionComparisonTests(unittest.TestCase):
 
 
 class SignedAptIndexTests(unittest.TestCase):
-    def make_inrelease(self, index_bytes, architecture="amd64"):
+    def make_inrelease(self, index_bytes, architecture="amd64", valid_until=None):
         digest = hashlib.sha256(index_bytes).hexdigest()
+        expiry = f"Valid-Until: {format_datetime(valid_until)}\n" if valid_until else ""
         return (
             "-----BEGIN PGP SIGNED MESSAGE-----\n"
             "Hash: SHA256\n\n"
             "Origin: Anthropic\n"
+            f"{expiry}"
             "SHA256:\n"
             f" {digest} 123 main/binary-{architecture}/Packages\n"
             "-----BEGIN PGP SIGNATURE-----\n"
@@ -63,6 +67,19 @@ class SignedAptIndexTests(unittest.TestCase):
             returncode=0,
         )
         with self.assertRaisesRegex(RuntimeError, "Packages index SHA256 mismatch"):
+            fetch_deb.verify_signed_index(index, "amd64")
+
+    @patch("scripts.fetch_deb.subprocess.run")
+    @patch("scripts.fetch_deb.download_bytes")
+    def test_rejects_expired_signed_inrelease(self, download, run):
+        index = b"Package: claude-desktop\\n"
+        expired = datetime.now(timezone.utc) - timedelta(days=1)
+        download.side_effect = [b"public key", self.make_inrelease(index, valid_until=expired)]
+        run.return_value = SimpleNamespace(
+            stdout=f"pub:::::::::\\nfpr:::::::::{FINGERPRINT}:\\n",
+            returncode=0,
+        )
+        with self.assertRaisesRegex(RuntimeError, "metadata has expired"):
             fetch_deb.verify_signed_index(index, "amd64")
 
     @patch("scripts.fetch_deb.subprocess.run")

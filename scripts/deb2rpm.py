@@ -69,6 +69,11 @@ def validate_tar_member(member):
         raise RuntimeError(f"Unsupported special file in DEB data archive: {member.name}")
 
 
+def archive_listing_name(member):
+    """Keep GNU tar's trailing-slash convention for directory entries."""
+    return member.name.rstrip("/") + "/" if member.isdir() else member.name
+
+
 def validate_data_archive(data_archive):
     """Validate every tar member before any member is extracted or inspected."""
     names = []
@@ -78,7 +83,7 @@ def validate_data_archive(data_archive):
             with tarfile.open(fileobj=process.stdout, mode="r|") as archive:
                 for member in archive:
                     validate_tar_member(member)
-                    names.append(member.name)
+                    names.append(archive_listing_name(member))
         finally:
             if process.stdout:
                 process.stdout.close()
@@ -89,7 +94,7 @@ def validate_data_archive(data_archive):
         with tarfile.open(data_archive, mode="r:*") as archive:
             for member in archive:
                 validate_tar_member(member)
-                names.append(member.name)
+                names.append(archive_listing_name(member))
     return names
 
 
