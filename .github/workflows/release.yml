@@ -82,18 +82,22 @@ jobs:
       matrix:
         include:
           - fedora: "44"
+            image_digest: "sha256:15da97ed9aa94dd3d92c3925eb89520f6c80e07ea7ee24cba848d1f8b6912b3e"
             deb_arch: amd64
             rpm_arch: x86_64
             runner: ubuntu-latest
           - fedora: "45"
+            image_digest: "sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c"
             deb_arch: amd64
             rpm_arch: x86_64
             runner: ubuntu-latest
           - fedora: "44"
+            image_digest: "sha256:15da97ed9aa94dd3d92c3925eb89520f6c80e07ea7ee24cba848d1f8b6912b3e"
             deb_arch: arm64
             rpm_arch: aarch64
             runner: ubuntu-24.04-arm
           - fedora: "45"
+            image_digest: "sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c"
             deb_arch: arm64
             rpm_arch: aarch64
             runner: ubuntu-24.04-arm
@@ -104,6 +108,7 @@ jobs:
       - name: Build and validate inside Fedora ${{ matrix.fedora }}
         env:
           FEDORA: ${{ matrix.fedora }}
+          FEDORA_DIGEST: ${{ matrix.image_digest }}
           DEB_ARCH: ${{ matrix.deb_arch }}
           RPM_ARCH: ${{ matrix.rpm_arch }}
           VERSION: ${{ needs.discover.outputs.version }}
@@ -115,8 +120,9 @@ jobs:
             -e RPM_ARCH="${RPM_ARCH}" \
             -v "${GITHUB_WORKSPACE}:/work" \
             -w /work \
-            "fedora:${FEDORA}" \
+            "fedora@${FEDORA_DIGEST}" \
             bash -euxo pipefail -c '
+              dnf -y upgrade --refresh
               dnf -y install binutils ca-certificates coreutils dnf-plugins-core findutils gnupg2 gzip make python3 rpm-build tar xz zstd
               dnf clean all
 
@@ -141,8 +147,7 @@ jobs:
               test -s "${srpms[0]}"
 
               suffix="fc${FEDORA}-${RPM_ARCH}"
-              # shellcheck disable=SC1083 # RPM queryformat uses literal %{FIELD} tokens.
-              srpm_base=$(rpm -qp --qf '%{NAME}-%{VERSION}-%{RELEASE}' "${srpms[0]}")
+              srpm_base=$(rpm -qp --qf "%{NAME}-%{VERSION}-%{RELEASE}" "${srpms[0]}")
               mkdir -p release
               cp "${rpms[0]}" release/
               cp "${srpms[0]}" "release/${srpm_base}.${RPM_ARCH}.src.rpm"
@@ -172,15 +177,19 @@ jobs:
       matrix:
         include:
           - fedora: "44"
+            image_digest: "sha256:15da97ed9aa94dd3d92c3925eb89520f6c80e07ea7ee24cba848d1f8b6912b3e"
             rpm_arch: x86_64
             runner: ubuntu-latest
           - fedora: "45"
+            image_digest: "sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c"
             rpm_arch: x86_64
             runner: ubuntu-latest
           - fedora: "44"
+            image_digest: "sha256:15da97ed9aa94dd3d92c3925eb89520f6c80e07ea7ee24cba848d1f8b6912b3e"
             rpm_arch: aarch64
             runner: ubuntu-24.04-arm
           - fedora: "45"
+            image_digest: "sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c"
             rpm_arch: aarch64
             runner: ubuntu-24.04-arm
     steps:
@@ -195,6 +204,7 @@ jobs:
       - name: Install and smoke-test RPM inside Fedora
         env:
           FEDORA: ${{ matrix.fedora }}
+          FEDORA_DIGEST: ${{ matrix.image_digest }}
           RPM_ARCH: ${{ matrix.rpm_arch }}
         run: |
           mapfile -t rpms < <(find package -maxdepth 1 -type f -name '*.rpm' ! -name '*.src.rpm' -print)
@@ -203,7 +213,7 @@ jobs:
             -e RPM_ARCH="${RPM_ARCH}" \
             -v "${GITHUB_WORKSPACE}/package:/package:ro" \
             -v "${GITHUB_WORKSPACE}/scripts/validate-install-transaction.sh:/validate-install-transaction.sh:ro" \
-            "fedora:${FEDORA}" \
+            "fedora@${FEDORA_DIGEST}" \
             bash /validate-install-transaction.sh "/package/$(basename "${rpms[0]}")" "${RPM_ARCH}"
 
   publish:

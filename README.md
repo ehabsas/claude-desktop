@@ -14,7 +14,7 @@ The scheduled and manually dispatched GitHub Actions workflow:
 
 The APT signing key is pinned to fingerprint `31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE`; the signed InRelease file authenticates the architecture-specific Packages index before any package metadata is trusted. The upstream DEB URL is never constructed by swapping an architecture string in a filename. The fetcher follows Anthropic's documented APT-index method and uses the actual `Filename`, `Architecture`, and `SHA256` fields from each architecture-specific `Packages` index.
 
-The workflow does **not** connect to COPR, submit COPR builds, or publish packages to any external RPM repository.
+The Fedora 44 and 45 container images are pinned to the official multi-architecture manifest digests published by Docker's Fedora image metadata; update these digests deliberately when refreshing the build base. The workflow does **not** connect to COPR, submit COPR builds, or publish packages to any external RPM repository.
 
 ## Dependencies
 
