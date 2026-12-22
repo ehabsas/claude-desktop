@@ -8,6 +8,7 @@ from scripts.deb2rpm import (
     resolve_fedora_package,
     rpm_architecture,
     rpm_changelog,
+    rpm_dependency_evr,
     rpm_file_entries,
     rpm_version,
 )
@@ -35,6 +36,9 @@ class DebianMetadataTests(unittest.TestCase):
     def test_debian_version_conversion(self):
         self.assertEqual(rpm_version("1:2.3.4-5"), ("Epoch: 1\n", "2.3.4", "5"))
         self.assertEqual(rpm_version("2.3.4"), ("", "2.3.4", "1"))
+        self.assertEqual(rpm_dependency_evr("2.3.4"), "2.3.4")
+        self.assertEqual(rpm_dependency_evr("2.3.4-5"), "2.3.4-5")
+        self.assertEqual(rpm_dependency_evr("2:2.3.4-5"), "2:2.3.4-5")
 
     def test_rpm_file_list_does_not_claim_shared_parent_directories(self):
         entries = rpm_file_entries(
@@ -61,9 +65,21 @@ class DebianMetadataTests(unittest.TestCase):
 
     def test_known_debian_dependency_maps_to_fedora_name(self):
         result = convert_debian_dependencies({"Depends": "libasound2 (>= 1.0), xdg-utils"})
-        self.assertIn("Requires: alsa-lib >= 1.0-1", result)
+        self.assertIn("Requires: alsa-lib >= 1.0", result)
         self.assertIn("Requires: xdg-utils", result)
         self.assertNotIn("libasound2", "\n".join(result))
+
+    def test_versioned_dependency_preserves_epoch_and_explicit_revision(self):
+        result = convert_debian_dependencies({"Depends": "libasound2 (>= 2:1.2.3-4)"})
+        self.assertEqual(result, ["Requires: alsa-lib >= 2:1.2.3-4"])
+
+    def test_or_dependency_keeps_all_mapped_alternatives(self):
+        result = convert_debian_dependencies({"Depends": "xdg-utils | kde-cli-tools"})
+        self.assertEqual(result, ["Requires: (xdg-utils or kde-cli-tools)"])
+
+    def test_or_dependency_fails_when_an_alternative_cannot_be_mapped(self):
+        with self.assertRaisesRegex(RuntimeError, "Cannot safely translate OR dependency"):
+            convert_debian_dependencies({"Depends": "unknown-helper | libunknown0"})
 
     def test_kde_cli_tools_maps_to_fedora_package(self):
         result = convert_debian_dependencies({"Depends": "kde-cli-tools"})

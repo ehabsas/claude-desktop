@@ -67,21 +67,39 @@ def rpm_architecture(deb_arch):
         raise RuntimeError(f"Unsupported official Debian architecture: {deb_arch!r}")
     return mapping[deb_arch]
 
-def rpm_version(deb_version):
-    epoch = ""
+def parse_debian_version(deb_version):
+    """Split a Debian version into epoch, upstream version, and optional revision."""
+    epoch = "0"
     if ":" in deb_version:
         epoch, deb_version = deb_version.split(":", 1)
         if not epoch.isdigit():
             raise RuntimeError(f"Invalid Debian epoch: {epoch}")
-        epoch = f"Epoch: {epoch}\n"
     if "-" in deb_version:
-        version, release = deb_version.rsplit("-", 1)
+        version, revision = deb_version.rsplit("-", 1)
     else:
-        version, release = deb_version, "1"
-    allowed = re.compile(r"^[A-Za-z0-9._+~^]+$")
-    if not allowed.fullmatch(version) or not allowed.fullmatch(release):
+        version, revision = deb_version, None
+    allowed = re.compile(r"^[A-Za-z0-9.+~^]+$")
+    if not allowed.fullmatch(version) or (revision is not None and not allowed.fullmatch(revision)):
         raise RuntimeError(f"Version cannot safely be represented in RPM: {deb_version}")
-    return epoch, version, release
+    return epoch, version, revision
+
+
+def rpm_version(deb_version):
+    """Convert the package's Debian version to the RPM Version/Release fields."""
+    epoch, version, revision = parse_debian_version(deb_version)
+    epoch_field = f"Epoch: {epoch}\\n" if epoch != "0" else ""
+    return epoch_field, version, revision or "1"
+
+
+def rpm_dependency_evr(deb_version):
+    """Convert a Debian dependency version to RPM EVR without inventing a revision.
+
+    Debian and RPM use different version-ordering rules, so this preserves the
+    explicit components but does not synthesize a Debian revision when omitted.
+    """
+    epoch, version, revision = parse_debian_version(deb_version)
+    evr = f"{version}-{revision}" if revision is not None else version
+    return f"{epoch}:{evr}" if epoch != "0" else evr
 
 
 
@@ -183,7 +201,8 @@ def convert_debian_dependencies(fields, package_resolver=None):
     for field_name, rpm_tag in (("Pre-Depends", "Requires(pre)"), ("Depends", "Requires")):
         for group in split_dependency_groups(fields.get(field_name, ""), ","):
             alternatives = []
-            for atom in split_dependency_groups(group, "|"):
+            atoms = split_dependency_groups(group, "|")
+            for atom in atoms:
                 atom = re.sub(r"\s*\[[^\]]*\]", "", atom)
                 atom = re.sub(r"\s*<[^>]*>", "", atom).strip()
                 match = re.fullmatch(
@@ -198,21 +217,26 @@ def convert_debian_dependencies(fields, package_resolver=None):
                 if not fedora_name and package_resolver:
                     fedora_name = package_resolver(deb_name)
                 if not fedora_name:
-                    if deb_name.startswith("lib"):
+                    if deb_name.startswith("lib") and len(atoms) == 1:
                         print(
                             f"[INFO] Not emitting Debian-only library dependency {deb_name}; "
                             "RPM's ELF dependency generator handles shared libraries.",
                             file=sys.stderr,
                         )
                         continue
+                    if len(atoms) > 1:
+                        raise RuntimeError(
+                            f"Cannot safely translate OR dependency group {group!r}: "
+                            f"no Fedora mapping for alternative {deb_name!r}."
+                        )
                     raise RuntimeError(
                         f"No Fedora package mapping for Debian dependency {deb_name}; "
                         "add an explicit mapping instead of emitting a Debian package name."
                     )
                 if operator:
                     op = {"<<": "<", "<=": "<=", "=": "=", ">=": ">=", ">>": ">"}[operator]
-                    _, ver, rel = rpm_version(deb_version.strip())
-                    alternatives.append(f"{fedora_name} {op} {ver}-{rel}")
+                    evr = rpm_dependency_evr(deb_version.strip())
+                    alternatives.append(f"{fedora_name} {op} {evr}")
                 else:
                     alternatives.append(fedora_name)
             if alternatives:
