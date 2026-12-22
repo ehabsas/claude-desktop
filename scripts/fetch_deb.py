@@ -115,10 +115,19 @@ def verify_signed_index(index_bytes, architecture):
                 + (", ".join(primary_fingerprints) or "no primary fingerprint found")
             )
 
+        gnupg_home = directory / "gnupg"
+        gnupg_home.mkdir(mode=0o700)
         subprocess.run(
-            ["gpg", "--batch", "--yes", "--dearmor", "--output", str(keyring_path), str(key_path)],
+            ["gpg", "--homedir", str(gnupg_home), "--batch", "--import", str(key_path)],
             check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
+        with keyring_path.open("wb") as keyring_file:
+            subprocess.run(
+                ["gpg", "--homedir", str(gnupg_home), "--batch", "--export", KEY_FINGERPRINT],
+                check=True, stdout=keyring_file, stderr=subprocess.PIPE,
+            )
+        if keyring_path.stat().st_size == 0:
+            raise RuntimeError("Could not export the pinned Anthropic signing key")
         verification = subprocess.run(
             ["gpgv", "--keyring", str(keyring_path), str(inrelease_path)],
             check=False, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,

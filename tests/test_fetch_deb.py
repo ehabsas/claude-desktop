@@ -88,7 +88,7 @@ class SignedAptIndexTests(unittest.TestCase):
             returncode=0,
         )
         fetch_deb.verify_signed_index(index, "amd64")
-        self.assertEqual(run.call_count, 3)
+        self.assertEqual(run.call_count, 4)
         self.assertIn("gpgv", run.call_args_list[-1].args[0])
 
     @patch("scripts.fetch_deb.subprocess.run")
