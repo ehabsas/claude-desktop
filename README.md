@@ -8,7 +8,7 @@ The scheduled and manually dispatched GitHub Actions workflow:
 
 1. Reads Anthropic's stable APT package indexes independently for `amd64` and `arm64`.
 2. Verifies Anthropic's pinned APT signing key and signed InRelease metadata, checks the Packages index digest, selects the newest package using Debian version comparison, verifies the DEB against its SHA-256, and requires both architectures to publish the same version.
-3. Converts each DEB payload into an RPM SPEC and extracts the Debian changelog shipped inside the package.
+3. Validates all DEB archive paths and link targets before extraction, converts each payload into an RPM SPEC, and extracts the Debian changelog only after archive validation.
 4. Builds and validates four RPM targets in Fedora 44 and Fedora 45 containers: x86_64 from the official amd64 DEB, and aarch64 from the official arm64 DEB.
 5. Publishes the RPMs, SRPMs, per-target SPEC/upstream metadata/changelog, and combined checksums as one versioned GitHub Release.
 

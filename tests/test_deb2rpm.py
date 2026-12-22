@@ -11,6 +11,7 @@ from scripts.deb2rpm import (
     rpm_dependency_evr,
     rpm_file_entries,
     rpm_version,
+    validate_tar_member,
 )
 
 
@@ -39,6 +40,42 @@ class DebianMetadataTests(unittest.TestCase):
         self.assertEqual(rpm_dependency_evr("2.3.4"), "2.3.4")
         self.assertEqual(rpm_dependency_evr("2.3.4-5"), "2.3.4-5")
         self.assertEqual(rpm_dependency_evr("2:2.3.4-5"), "2:2.3.4-5")
+
+    def test_archive_rejects_parent_directory_traversal(self):
+        member = __import__("tarfile").TarInfo("../outside")
+        with self.assertRaisesRegex(RuntimeError, "Unsafe path"):
+            validate_tar_member(member)
+
+    def test_archive_rejects_absolute_member_paths(self):
+        member = __import__("tarfile").TarInfo("/etc/passwd")
+        with self.assertRaisesRegex(RuntimeError, "Unsafe path"):
+            validate_tar_member(member)
+
+    def test_archive_rejects_symlinks_escaping_buildroot(self):
+        member = __import__("tarfile").TarInfo("usr/bin/escape")
+        member.type = __import__("tarfile").SYMTYPE
+        member.linkname = "../../../../etc/passwd"
+        with self.assertRaisesRegex(RuntimeError, "Symlink escapes"):
+            validate_tar_member(member)
+
+    def test_archive_allows_internal_relative_symlinks(self):
+        member = __import__("tarfile").TarInfo("usr/bin/claude")
+        member.type = __import__("tarfile").SYMTYPE
+        member.linkname = "../lib/claude-desktop/claude"
+        validate_tar_member(member)
+
+    def test_archive_rejects_escaping_hardlinks(self):
+        member = __import__("tarfile").TarInfo("usr/bin/escape")
+        member.type = __import__("tarfile").LNKTYPE
+        member.linkname = "../../etc/passwd"
+        with self.assertRaisesRegex(RuntimeError, "Hardlink escapes"):
+            validate_tar_member(member)
+
+    def test_archive_rejects_special_device_entries(self):
+        member = __import__("tarfile").TarInfo("dev/example")
+        member.type = __import__("tarfile").CHRTYPE
+        with self.assertRaisesRegex(RuntimeError, "Unsupported special file"):
+            validate_tar_member(member)
 
     def test_rpm_file_list_does_not_claim_shared_parent_directories(self):
         entries = rpm_file_entries(
