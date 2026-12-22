@@ -18,6 +18,7 @@ if rpm -q claude-desktop >/dev/null 2>&1; then
 fi
 
 dnf upgrade --refresh --assumeyes
+dnf install --assumeyes coreutils grep
 
 log_file=$(mktemp)
 trap 'rm -f "${log_file}"' EXIT

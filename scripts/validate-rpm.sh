@@ -20,12 +20,48 @@ rpm -qp --requires "${rpm_file}"
 mapfile -t own_provides < <(rpm -qp --provides "${rpm_file}")
 mapfile -t requirements < <(rpm -qp --requires "${rpm_file}")
 
+query_providers() {
+    timeout 120s dnf -q repoquery --available --whatprovides "$1" --qf '%{name}' 2>/dev/null
+}
+
 for requirement in "${requirements[@]}"; do
     [[ "${requirement}" == rpmlib\(* ]] && continue
     if printf '%s\n' "${own_provides[@]}" | grep -Fqx -- "${requirement}"; then
         continue
     fi
-    if ! providers=$(dnf -q repoquery --available --whatprovides "${requirement}" --qf '%{name}' 2>/dev/null); then
+
+    if [[ "${requirement}" == \(*" or "*\) ]]; then
+        expression="${requirement:1:${#requirement}-2}"
+        found_providers=""
+        query_failed=false
+        while IFS= read -r alternative; do
+            alternative="${alternative#"${alternative%%[![:space:]]*}"}"
+            alternative="${alternative%"${alternative##*[![:space:]]}"}"
+            [[ -z "${alternative}" ]] && continue
+            if providers=$(query_providers "${alternative}"); then
+                if [[ -n "${providers//[[:space:]]/}" ]]; then
+                    found_providers="${providers}"
+                    break
+                fi
+            else
+                query_failed=true
+            fi
+        done < <(printf '%s\n' "${expression}" | sed 's/[[:space:]]or[[:space:]]/\n/g')
+        if [[ -z "${found_providers}" ]]; then
+            if [[ "${query_failed}" == true ]]; then
+                echo "DNF could not query providers for rich dependency: ${requirement}" >&2
+            else
+                echo "Unresolved Fedora RPM rich dependency: ${requirement}" >&2
+            fi
+            exit 1
+        fi
+        while IFS= read -r provider; do
+            [[ -n "${provider}" ]] && printf '  %-40s -> %s\n' "${requirement}" "${provider}"
+        done <<< "${found_providers}"
+        continue
+    fi
+
+    if ! providers=$(query_providers "${requirement}"); then
         echo "DNF could not query Fedora providers for: ${requirement}" >&2
         exit 1
     fi
