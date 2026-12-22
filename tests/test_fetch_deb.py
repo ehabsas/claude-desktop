@@ -64,55 +64,80 @@ class VerifiedPackageDownloadTests(unittest.TestCase):
 
 
 class SignedAptIndexTests(unittest.TestCase):
+    def configure_gpg(self, run, fingerprint_output=None, verification_results=None):
+        fingerprint_output = fingerprint_output or f"pub:::::::::\\nfpr:::::::::{FINGERPRINT}:\\n"
+        results = iter(verification_results or [(0, "")])
+
+        def fake_run(command, **kwargs):
+            if "--show-keys" in command:
+                return SimpleNamespace(stdout=fingerprint_output, stderr="", returncode=0)
+            if "--import" in command:
+                return SimpleNamespace(stdout="", stderr="", returncode=0)
+            if "--export" in command:
+                kwargs["stdout"].write(b"test keyring")
+                return SimpleNamespace(stdout="", stderr="", returncode=0)
+            if command[0] == "gpgv":
+                status, diagnostic = next(results)
+                return SimpleNamespace(stdout="", stderr=diagnostic, returncode=status)
+            raise AssertionError(f"Unexpected GPG command: {command}")
+
+        run.side_effect = fake_run
+
     def make_inrelease(self, index_bytes, architecture="amd64", valid_until=None):
         digest = hashlib.sha256(index_bytes).hexdigest()
-        expiry = f"Valid-Until: {format_datetime(valid_until)}\n" if valid_until else ""
+        expiry = f"Valid-Until: {format_datetime(valid_until)}\\n" if valid_until else ""
         return (
-            "-----BEGIN PGP SIGNED MESSAGE-----\n"
-            "Hash: SHA256\n\n"
-            "Origin: Anthropic\n"
+            "-----BEGIN PGP SIGNED MESSAGE-----\\n"
+            "Hash: SHA256\\n\\n"
+            "Origin: Anthropic\\n"
             f"{expiry}"
-            "SHA256:\n"
-            f" {digest} 123 main/binary-{architecture}/Packages\n"
-            "-----BEGIN PGP SIGNATURE-----\n"
-            "test signature data\n"
+            "SHA256:\\n"
+            f" {digest} 123 main/binary-{architecture}/Packages\\n"
+            "-----BEGIN PGP SIGNATURE-----\\n"
+            "test signature data\\n"
         ).encode()
 
     @patch("scripts.fetch_deb.subprocess.run")
     @patch("scripts.fetch_deb.download_bytes")
     def test_verifies_pinned_key_signature_and_packages_digest(self, download, run):
-        index = b"Package: claude-desktop\nVersion: 1.2.3\n"
+        index = b"Package: claude-desktop\\nVersion: 1.2.3\\n"
         download.side_effect = [b"public key", self.make_inrelease(index)]
-        run.return_value = SimpleNamespace(
-            stdout=f"pub:::::::::\nfpr:::::::::{FINGERPRINT}:\n",
-            returncode=0,
-        )
-        fetch_deb.verify_signed_index(index, "amd64")
+        self.configure_gpg(run)
+        self.assertEqual(fetch_deb.verify_signed_index(index, "amd64"), "InRelease")
         self.assertEqual(run.call_count, 4)
         self.assertIn("gpgv", run.call_args_list[-1].args[0])
+
+    @patch("scripts.fetch_deb.subprocess.run")
+    @patch("scripts.fetch_deb.download_bytes")
+    def test_uses_detached_release_signature_when_inrelease_signature_is_bad(self, download, run):
+        index = b"Package: claude-desktop\\n"
+        digest = hashlib.sha256(index).hexdigest()
+        release = (
+            "Origin: Anthropic\\n"
+            "SHA256:\\n"
+            f" {digest} 123 main/binary-amd64/Packages\\n"
+        ).encode()
+        download.side_effect = [b"public key", self.make_inrelease(index), release, b"detached signature"]
+        self.configure_gpg(run, verification_results=[(1, "BAD signature"), (0, "")])
+        self.assertEqual(fetch_deb.verify_signed_index(index, "amd64"), "Release.gpg")
+        self.assertEqual(run.call_count, 5)
 
     @patch("scripts.fetch_deb.subprocess.run")
     @patch("scripts.fetch_deb.download_bytes")
     def test_rejects_packages_digest_mismatch(self, download, run):
         index = b"untrusted index"
         download.side_effect = [b"public key", self.make_inrelease(b"different index")]
-        run.return_value = SimpleNamespace(
-            stdout=f"pub:::::::::\nfpr:::::::::{FINGERPRINT}:\n",
-            returncode=0,
-        )
+        self.configure_gpg(run)
         with self.assertRaisesRegex(RuntimeError, "Packages index SHA256 mismatch"):
             fetch_deb.verify_signed_index(index, "amd64")
 
     @patch("scripts.fetch_deb.subprocess.run")
     @patch("scripts.fetch_deb.download_bytes")
     def test_rejects_expired_signed_inrelease(self, download, run):
-        index = b"Package: claude-desktop\n"
+        index = b"Package: claude-desktop\\n"
         expired = datetime.now(timezone.utc) - timedelta(days=1)
         download.side_effect = [b"public key", self.make_inrelease(index, valid_until=expired)]
-        run.return_value = SimpleNamespace(
-            stdout=f"pub:::::::::\nfpr:::::::::{FINGERPRINT}:\n",
-            returncode=0,
-        )
+        self.configure_gpg(run)
         with self.assertRaisesRegex(RuntimeError, "metadata has expired"):
             fetch_deb.verify_signed_index(index, "amd64")
 
@@ -120,13 +145,11 @@ class SignedAptIndexTests(unittest.TestCase):
     @patch("scripts.fetch_deb.download_bytes")
     def test_rejects_additional_untrusted_primary_key(self, download, run):
         download.side_effect = [b"mixed keyring", self.make_inrelease(b"index")]
-        run.return_value = SimpleNamespace(
-            stdout=(
-                f"pub:::::::::\nfpr:::::::::{FINGERPRINT}:\n"
-                "pub:::::::::\nfpr:::::::::AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:\n"
-            ),
-            returncode=0,
+        fingerprint = (
+            f"pub:::::::::\\nfpr:::::::::{FINGERPRINT}:\\n"
+            "pub:::::::::\\nfpr:::::::::AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:\\n"
         )
+        self.configure_gpg(run, fingerprint_output=fingerprint)
         with self.assertRaisesRegex(RuntimeError, "primary fingerprint mismatch"):
             fetch_deb.verify_signed_index(b"index", "amd64")
 
@@ -134,10 +157,8 @@ class SignedAptIndexTests(unittest.TestCase):
     @patch("scripts.fetch_deb.download_bytes")
     def test_rejects_wrong_anthropic_key_fingerprint(self, download, run):
         download.side_effect = [b"wrong key", self.make_inrelease(b"index")]
-        run.return_value = SimpleNamespace(
-            stdout="pub:::::::::\nfpr:::::::::AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:\n",
-            returncode=0,
-        )
+        fingerprint = "pub:::::::::\\nfpr:::::::::AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:\\n"
+        self.configure_gpg(run, fingerprint_output=fingerprint)
         with self.assertRaisesRegex(RuntimeError, "fingerprint mismatch"):
             fetch_deb.verify_signed_index(b"index", "amd64")
 

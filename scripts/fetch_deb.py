@@ -87,6 +87,8 @@ def verify_signed_index(index_bytes, architecture):
     inrelease_url = BASE + "dists/stable/InRelease"
     key_bytes = download_bytes(KEY_URL)
     inrelease_bytes = download_bytes(inrelease_url)
+    metadata_bytes = None
+    metadata_source = None
     with tempfile.TemporaryDirectory(prefix="claude-apt-trust-") as directory:
         directory = Path(directory)
         key_path = directory / "anthropic-key.asc"
@@ -128,21 +130,52 @@ def verify_signed_index(index_bytes, architecture):
             )
         if keyring_path.stat().st_size == 0:
             raise RuntimeError("Could not export the pinned Anthropic signing key")
+
         verification = subprocess.run(
             ["gpgv", "--keyring", str(keyring_path), str(inrelease_path)],
             check=False, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
-        if verification.returncode != 0:
-            detail = verification.stderr.strip() or verification.stdout.strip() or "no GPG diagnostic"
-            raise RuntimeError(f"Anthropic InRelease signature verification failed: {detail}")
+        if verification.returncode == 0:
+            metadata_bytes = inrelease_bytes
+            metadata_source = "InRelease"
+        else:
+            inrelease_error = verification.stderr.strip() or verification.stdout.strip() or "no GPG diagnostic"
+            release_path = directory / "Release"
+            signature_path = directory / "Release.gpg"
+            try:
+                release_bytes = download_bytes(BASE + "dists/stable/Release")
+                signature_bytes = download_bytes(BASE + "dists/stable/Release.gpg")
+                release_path.write_bytes(release_bytes)
+                signature_path.write_bytes(signature_bytes)
+                detached_verification = subprocess.run(
+                    ["gpgv", "--keyring", str(keyring_path), str(signature_path), str(release_path)],
+                    check=False, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                )
+                if detached_verification.returncode != 0:
+                    detached_error = (
+                        detached_verification.stderr.strip()
+                        or detached_verification.stdout.strip()
+                        or "no GPG diagnostic"
+                    )
+                    raise RuntimeError(detached_error)
+                metadata_bytes = release_bytes
+                metadata_source = "Release.gpg"
+            except Exception as exc:
+                raise RuntimeError(
+                    "Neither Anthropic InRelease nor detached Release.gpg metadata "
+                    f"could be verified. InRelease: {inrelease_error}; detached fallback: {exc}"
+                ) from exc
 
-    signed_text = inrelease_bytes.decode("utf-8")
-    if not signed_text.startswith("-----BEGIN PGP SIGNED MESSAGE-----"):
-        raise RuntimeError("Anthropic InRelease is not an inline-signed cleartext document")
-    try:
-        body = signed_text.split("\n\n", 1)[1].split("-----BEGIN PGP SIGNATURE-----", 1)[0]
-    except IndexError as exc:
-        raise RuntimeError("Malformed Anthropic InRelease document") from exc
+    if metadata_source == "InRelease":
+        signed_text = metadata_bytes.decode("utf-8")
+        if not signed_text.startswith("-----BEGIN PGP SIGNED MESSAGE-----"):
+            raise RuntimeError("Anthropic InRelease is not an inline-signed cleartext document")
+        try:
+            body = signed_text.split("\n\n", 1)[1].split("-----BEGIN PGP SIGNATURE-----", 1)[0]
+        except IndexError as exc:
+            raise RuntimeError("Malformed Anthropic InRelease document") from exc
+    else:
+        body = metadata_bytes.decode("utf-8")
 
     release_fields = {}
     for line in body.splitlines():
@@ -176,12 +209,13 @@ def verify_signed_index(index_bytes, architecture):
                 expected_digest = match.group(1).lower()
                 break
     if not expected_digest:
-        raise RuntimeError(f"Signed InRelease does not list SHA256 for {expected_path}")
+        raise RuntimeError(f"Signed APT Release metadata does not list SHA256 for {expected_path}")
     actual_digest = hashlib.sha256(index_bytes).hexdigest()
     if actual_digest != expected_digest:
         raise RuntimeError(
             f"APT Packages index SHA256 mismatch: expected {expected_digest}, got {actual_digest}"
         )
+    return metadata_source
 
 
 def debian_version_gt(left, right):
@@ -210,7 +244,7 @@ def main():
 
     index_url = BASE + f"dists/stable/main/binary-{args.architecture}/Packages"
     index_bytes = download_bytes(index_url)
-    verify_signed_index(index_bytes, args.architecture)
+    metadata_source = verify_signed_index(index_bytes, args.architecture)
     index = index_bytes.decode("utf-8")
 
     packages = [
@@ -262,6 +296,7 @@ def main():
         "index_url": index_url,
         "inrelease_url": BASE + "dists/stable/InRelease",
         "signing_key_fingerprint": KEY_FINGERPRINT,
+        "signed_metadata_source": metadata_source,
     }
     (target_dir / "upstream.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(metadata, sort_keys=True))
