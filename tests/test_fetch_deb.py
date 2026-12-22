@@ -106,11 +106,11 @@ class SignedAptIndexTests(unittest.TestCase):
     @patch("scripts.fetch_deb.subprocess.run")
     @patch("scripts.fetch_deb.download_bytes")
     def test_rejects_expired_signed_inrelease(self, download, run):
-        index = b"Package: claude-desktop\\n"
+        index = b"Package: claude-desktop\n"
         expired = datetime.now(timezone.utc) - timedelta(days=1)
         download.side_effect = [b"public key", self.make_inrelease(index, valid_until=expired)]
         run.return_value = SimpleNamespace(
-            stdout=f"pub:::::::::\\nfpr:::::::::{FINGERPRINT}:\\n",
+            stdout=f"pub:::::::::\nfpr:::::::::{FINGERPRINT}:\n",
             returncode=0,
         )
         with self.assertRaisesRegex(RuntimeError, "metadata has expired"):
