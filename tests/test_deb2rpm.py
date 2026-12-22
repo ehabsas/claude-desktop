@@ -44,7 +44,7 @@ class DebianMetadataTests(unittest.TestCase):
 
     def test_debian_version_conversion(self):
         self.assertEqual(rpm_version("1:2.3.4-5"), ("Epoch: 1\n", "2.3.4", "5"))
-        self.assertEqual(rpm_version("2:1.0-1"), ("Epoch: 2\\n", "1.0", "1"))
+        self.assertEqual(rpm_version("2:1.0-1"), ("Epoch: 2\n", "1.0", "1"))
         self.assertEqual(rpm_version("1.0-2"), ("", "1.0", "2"))
         self.assertEqual(rpm_version("2.3.4"), ("", "2.3.4", "1"))
         self.assertEqual(rpm_version("1.0~rc1-1"), ("", "1.0~rc1", "1"))
