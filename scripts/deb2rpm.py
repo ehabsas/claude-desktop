@@ -87,7 +87,7 @@ def parse_debian_version(deb_version):
 def rpm_version(deb_version):
     """Convert the package's Debian version to the RPM Version/Release fields."""
     epoch, version, revision = parse_debian_version(deb_version)
-    epoch_field = f"Epoch: {epoch}\\n" if epoch != "0" else ""
+    epoch_field = f"Epoch: {epoch}\n" if epoch != "0" else ""
     return epoch_field, version, revision or "1"
 
 
