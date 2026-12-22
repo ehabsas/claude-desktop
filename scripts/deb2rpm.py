@@ -219,6 +219,7 @@ FEDORA_PACKAGE_MAP = {
     "libexpat1": "expat",
     "libglib2.0-0": "glib2",
     "libglib2.0-bin": "glib2",
+    "libpipewire-0.3-0": "pipewire-libs",
     "libnspr4": "nspr",
     "libpango-1.0-0": "pango",
     "libx11-6": "libX11",
@@ -264,7 +265,7 @@ SHARED_LIBRARY_DEBIAN_PACKAGES = {
     "libxcb1", "libxrender1", "libxinerama1", "libxcursor1", "libxi6",
     "libfontconfig1", "libfreetype6", "libstdc++6", "libgcc-s1", "libz1",
     "libudev1", "libsystemd0", "libwayland-client0", "libwayland-cursor0",
-    "libwayland-egl1", "libwayland-server0", "libappindicator3-1",
+    "libwayland-egl1", "libwayland-server0", "libappindicator3-1", "libpipewire-0.3-0",
 }
 
 

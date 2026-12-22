@@ -183,6 +183,10 @@ class DebianMetadataTests(unittest.TestCase):
         result = convert_debian_dependencies({"Depends": "libglib2.0-bin"})
         self.assertEqual(result, ["Requires: glib2"])
 
+    def test_pipewire_runtime_library_maps_to_pipewire_libraries(self):
+        result = convert_debian_dependencies({"Depends": "libpipewire-0.3-0"})
+        self.assertEqual(result, ["Requires: pipewire-libs"])
+
     def test_versioned_glib2_bin_dependency_fails_closed(self):
         with self.assertRaisesRegex(RuntimeError, "Debian and RPM package versions are not directly comparable"):
             convert_debian_dependencies({"Depends": "libglib2.0-bin (>= 2.0)"})
