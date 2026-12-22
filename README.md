@@ -4,7 +4,7 @@ Native Fedora RPM packaging for the official Claude Desktop Debian package.
 
 ## GitHub release pipeline
 
-The scheduled and manually dispatched GitHub Actions workflow:
+The scheduled and manually dispatched GitHub Actions workflow. Changes to the upstream fetcher or this workflow also trigger a metadata-only check of both signed APT indexes; push checks never build or publish releases.
 
 1. Reads Anthropic's stable APT package indexes independently for `amd64` and `arm64`.
 2. Verifies Anthropic's pinned APT signing key and signed InRelease metadata, checks the Packages index digest, selects the newest package using Debian version comparison, verifies the DEB against its SHA-256, and requires both architectures to publish the same version.

@@ -1,6 +1,12 @@
 name: Build and publish Claude Desktop RPM
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/release.yml"
+      - "scripts/fetch_deb.py"
+      - "tests/test_fetch_deb.py"
   schedule:
     - cron: "17 6 * * *"
   workflow_dispatch:
@@ -75,7 +81,7 @@ jobs:
   build:
     name: Fedora ${{ matrix.fedora }} ${{ matrix.rpm_arch }}
     needs: discover
-    if: needs.discover.outputs.already_released != 'true' || github.event.inputs.force == 'true'
+    if: github.event_name != 'push' && (needs.discover.outputs.already_released != 'true' || github.event.inputs.force == 'true')
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -172,7 +178,7 @@ jobs:
   srpm-cross-build:
     name: Rebuild Fedora 44 SRPM on Fedora 45 ${{ matrix.rpm_arch }}
     needs: [discover, build]
-    if: needs.discover.outputs.already_released != 'true' || github.event.inputs.force == 'true'
+    if: github.event_name != 'push' && (needs.discover.outputs.already_released != 'true' || github.event.inputs.force == 'true')
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -221,7 +227,7 @@ jobs:
   install-test:
     name: Install and smoke-test Fedora ${{ matrix.fedora }} ${{ matrix.rpm_arch }}
     needs: [discover, build]
-    if: needs.discover.outputs.already_released != 'true' || github.event.inputs.force == 'true'
+    if: github.event_name != 'push' && (needs.discover.outputs.already_released != 'true' || github.event.inputs.force == 'true')
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -272,7 +278,7 @@ jobs:
     needs: [discover, build, srpm-cross-build, install-test]
     permissions:
       contents: write
-    if: needs.discover.outputs.already_released != 'true' || github.event.inputs.force == 'true'
+    if: github.event_name != 'push' && (needs.discover.outputs.already_released != 'true' || github.event.inputs.force == 'true')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
