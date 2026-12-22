@@ -136,7 +136,7 @@ class SignedAptIndexTests(unittest.TestCase):
     @patch("scripts.fetch_deb.download_bytes")
     def test_accepts_crlf_inrelease_after_signature_verification(self, download, run):
         index = b"Package: claude-desktop\n"
-        inrelease = self.make_inrelease(index).replace(b"\n", b"\\r\n")
+        inrelease = self.make_inrelease(index).replace(b"\n", b"\r\n")
         download.side_effect = [b"public key", inrelease]
         self.configure_gpg(run)
         self.assertEqual(fetch_deb.verify_signed_index(index, "amd64"), "InRelease")
