@@ -86,6 +86,8 @@ class DebianMetadataTests(unittest.TestCase):
                 "./usr/lib/",
                 "./usr/lib/claude-desktop/",
                 "./usr/lib/claude-desktop/resources/",
+                "./usr/lib/claude-desktop-extra/",
+                "./usr/lib/other-claude-desktop/",
                 "./usr/share/applications/",
                 "./usr/share/applications/claude-desktop.desktop",
             ],
@@ -97,6 +99,8 @@ class DebianMetadataTests(unittest.TestCase):
         self.assertNotIn("%dir /usr/share/applications", entries)
         self.assertIn("%dir /usr/lib/claude-desktop", entries)
         self.assertIn("%dir /usr/lib/claude-desktop/resources", entries)
+        self.assertNotIn("%dir /usr/lib/claude-desktop-extra", entries)
+        self.assertNotIn("%dir /usr/lib/other-claude-desktop", entries)
         self.assertIn("/usr/bin/claude-desktop", entries)
         self.assertIn("/usr/share/applications/claude-desktop.desktop", entries)
 

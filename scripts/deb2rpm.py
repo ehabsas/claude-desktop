@@ -101,7 +101,8 @@ def rpm_file_entries(archive_listing, package_name):
         path = safe_rpm_path(name)
         if not path:
             continue
-        if is_dir and package_name not in path:
+        normalized_name = name.removeprefix("./").rstrip("/")
+        if is_dir and package_name not in normalized_name.split("/"):
             continue
         entries.append(("%dir " if is_dir else "") + path)
     return sorted(set(entries))
