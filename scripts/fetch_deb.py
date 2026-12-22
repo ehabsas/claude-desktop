@@ -4,13 +4,17 @@
 import argparse
 import hashlib
 import json
+import re
 import subprocess
 import sys
+import tempfile
 import urllib.request
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
 BASE = "https://downloads.claude.ai/claude-desktop/apt/stable/"
+KEY_URL = "https://downloads.claude.ai/claude-desktop/key.asc"
+KEY_FINGERPRINT = "31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE"
 SUPPORTED_ARCHES = {"amd64", "arm64"}
 
 
@@ -31,11 +35,94 @@ def paragraphs(text):
             yield fields
 
 
+
+def download_bytes(url, timeout=60):
+    request = urllib.request.Request(url, headers={"User-Agent": "claude-desktop-fedora-rpm/1"})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return response.read()
+
+
+def verify_signed_index(index_bytes, architecture):
+    """Verify Anthropic's signed InRelease and the exact Packages index digest."""
+    inrelease_url = BASE + "dists/stable/InRelease"
+    key_bytes = download_bytes(KEY_URL)
+    inrelease_bytes = download_bytes(inrelease_url)
+    with tempfile.TemporaryDirectory(prefix="claude-apt-trust-") as directory:
+        directory = Path(directory)
+        key_path = directory / "anthropic-key.asc"
+        keyring_path = directory / "anthropic-keyring.gpg"
+        inrelease_path = directory / "InRelease"
+        key_path.write_bytes(key_bytes)
+        inrelease_path.write_bytes(inrelease_bytes)
+
+        fingerprint = subprocess.run(
+            ["gpg", "--batch", "--with-colons", "--show-keys", str(key_path)],
+            check=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        ).stdout
+        fingerprints = [
+            line.split(":")[-2].upper()
+            for line in fingerprint.splitlines()
+            if line.startswith("fpr:")
+        ]
+        if KEY_FINGERPRINT not in fingerprints:
+            raise RuntimeError(
+                "Anthropic APT signing-key fingerprint mismatch: "
+                + (", ".join(fingerprints) or "no fingerprint found")
+            )
+
+        subprocess.run(
+            ["gpg", "--batch", "--yes", "--dearmor", "--output", str(keyring_path), str(key_path)],
+            check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        subprocess.run(
+            ["gpgv", "--keyring", str(keyring_path), str(inrelease_path)],
+            check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+
+    signed_text = inrelease_bytes.decode("utf-8")
+    if not signed_text.startswith("-----BEGIN PGP SIGNED MESSAGE-----"):
+        raise RuntimeError("Anthropic InRelease is not an inline-signed cleartext document")
+    try:
+        body = signed_text.split("\n\n", 1)[1].split("-----BEGIN PGP SIGNATURE-----", 1)[0]
+    except IndexError as exc:
+        raise RuntimeError("Malformed Anthropic InRelease document") from exc
+
+    expected_path = f"main/binary-{architecture}/Packages"
+    in_sha256 = False
+    expected_digest = None
+    for line in body.splitlines():
+        if line == "SHA256:":
+            in_sha256 = True
+            continue
+        if in_sha256 and re.match(r"^[A-Za-z][A-Za-z0-9-]*:$", line):
+            break
+        if in_sha256:
+            match = re.fullmatch(r"\s*([0-9a-fA-F]{64})\s+\d+\s+(.+?)\s*", line)
+            if match and match.group(2) == expected_path:
+                expected_digest = match.group(1).lower()
+                break
+    if not expected_digest:
+        raise RuntimeError(f"Signed InRelease does not list SHA256 for {expected_path}")
+    actual_digest = hashlib.sha256(index_bytes).hexdigest()
+    if actual_digest != expected_digest:
+        raise RuntimeError(
+            f"APT Packages index SHA256 mismatch: expected {expected_digest}, got {actual_digest}"
+        )
+
+
 def debian_version_gt(left, right):
-    return subprocess.run(
+    result = subprocess.run(
         ["dpkg", "--compare-versions", left, "gt", right],
         check=False,
-    ).returncode == 0
+    )
+    if result.returncode == 0:
+        return True
+    if result.returncode == 1:
+        return False
+    raise RuntimeError(
+        f"dpkg could not compare Debian versions {left!r} and {right!r} "
+        f"(exit {result.returncode})"
+    )
 
 
 def main():
@@ -48,9 +135,9 @@ def main():
     args = parser.parse_args()
 
     index_url = BASE + f"dists/stable/main/binary-{args.architecture}/Packages"
-    request = urllib.request.Request(index_url, headers={"User-Agent": "claude-desktop-fedora-rpm/1"})
-    with urllib.request.urlopen(request, timeout=60) as response:
-        index = response.read().decode("utf-8")
+    index_bytes = download_bytes(index_url)
+    verify_signed_index(index_bytes, args.architecture)
+    index = index_bytes.decode("utf-8")
 
     packages = [
         item for item in paragraphs(index)

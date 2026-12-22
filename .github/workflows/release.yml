@@ -12,7 +12,7 @@ on:
         default: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: claude-desktop-release
@@ -26,8 +26,12 @@ jobs:
       version: ${{ steps.upstream.outputs.version }}
       already_released: ${{ steps.release-check.outputs.already_released }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install GnuPG for APT signature verification
+        run: sudo apt-get update && sudo apt-get install --yes gnupg
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.x"
       - name: Discover newest amd64 package from its APT index
@@ -87,7 +91,7 @@ jobs:
             rpm_arch: aarch64
             runner: ubuntu-24.04-arm
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Build and validate inside Fedora ${{ matrix.fedora }}
         env:
           FEDORA: ${{ matrix.fedora }}
@@ -104,7 +108,7 @@ jobs:
             -w /work \
             "fedora:${FEDORA}" \
             bash -euxo pipefail -c '
-              dnf -y install binutils ca-certificates coreutils dnf-plugins-core findutils gzip make python3 rpm-build tar xz zstd
+              dnf -y install binutils ca-certificates coreutils dnf-plugins-core findutils gnupg2 gzip make python3 rpm-build tar xz zstd
               dnf clean all
 
               python3 scripts/fetch_deb.py --architecture "${DEB_ARCH}" --version "${VERSION}" --output-dir dist
@@ -137,7 +141,7 @@ jobs:
                 sha256sum ./*.rpm ./*.spec ./*.json ./*.changes > SHA256SUMS
               )
             '
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: claude-desktop-fc${{ matrix.fedora }}-${{ matrix.rpm_arch }}
           path: release/*
@@ -167,9 +171,9 @@ jobs:
             rpm_arch: aarch64
             runner: ubuntu-24.04-arm
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Download RPM built for this Fedora target
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: claude-desktop-fc${{ matrix.fedora }}-${{ matrix.rpm_arch }}
           path: package
@@ -190,10 +194,12 @@ jobs:
   publish:
     name: Publish GitHub Release
     needs: [discover, build, install-test]
+    permissions:
+      contents: write
     if: needs.discover.outputs.already_released != 'true' || github.event.inputs.force == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: claude-desktop-fc*
           path: release
@@ -204,7 +210,7 @@ jobs:
           sha256sum ./*.rpm ./*.spec ./*.json ./*.changes > SHA256SUMS
           cat ./*.changes > RELEASE_NOTES.md
       - name: Publish versioned GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: v${{ needs.discover.outputs.version }}
           name: Claude Desktop ${{ needs.discover.outputs.version }}
