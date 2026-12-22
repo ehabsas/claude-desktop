@@ -12,13 +12,16 @@ from pathlib import Path
 RPM_ARCHES = (("amd64", "x86_64"), ("arm64", "aarch64"))
 
 
-def run_converter(deb, output):
+def run_converter(deb, output, expected_arch):
     subprocess.run(
         [sys.executable, str(Path(__file__).with_name("deb2rpm.py")), str(deb), "--output-dir", str(output)],
         check=True,
     )
     spec = (output / "claude-desktop.spec").read_text(encoding="utf-8")
-    return parse_spec(spec)
+    parsed = parse_spec(spec)
+    if not re.search(rf"(?m)^ExclusiveArch:\\s*{re.escape(expected_arch)}\\s*$", parsed["header"]):
+        raise RuntimeError(f"The {deb.name} DEB does not match expected RPM architecture {expected_arch}")
+    return parsed
 
 
 def parse_spec(spec):
@@ -81,7 +84,7 @@ def main():
         root = Path(temporary)
         parsed = {}
         for deb_arch, rpm_arch in RPM_ARCHES:
-            parsed[rpm_arch] = run_converter(debs[deb_arch], root / deb_arch)
+            parsed[rpm_arch] = run_converter(debs[deb_arch], root / deb_arch, rpm_arch)
 
         x86 = parsed["x86_64"]
         arm = parsed["aarch64"]
