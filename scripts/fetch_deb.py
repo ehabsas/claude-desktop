@@ -119,10 +119,13 @@ def verify_signed_index(index_bytes, architecture):
             ["gpg", "--batch", "--yes", "--dearmor", "--output", str(keyring_path), str(key_path)],
             check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
-        subprocess.run(
+        verification = subprocess.run(
             ["gpgv", "--keyring", str(keyring_path), str(inrelease_path)],
-            check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            check=False, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
+        if verification.returncode != 0:
+            detail = verification.stderr.strip() or verification.stdout.strip() or "no GPG diagnostic"
+            raise RuntimeError(f"Anthropic InRelease signature verification failed: {detail}")
 
     signed_text = inrelease_bytes.decode("utf-8")
     if not signed_text.startswith("-----BEGIN PGP SIGNED MESSAGE-----"):
