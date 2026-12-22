@@ -26,7 +26,7 @@ permissions:
 
 concurrency:
   group: claude-desktop-release
-  cancel-in-progress: ${{ github.event_name == 'push' }}
+  cancel-in-progress: true
 
 jobs:
   discover:
