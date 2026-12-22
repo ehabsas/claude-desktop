@@ -1,6 +1,7 @@
 import io
 import tarfile
 import tempfile
+import subprocess
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -17,6 +18,7 @@ from scripts.deb2rpm import (
     rpm_changelog,
     rpm_file_entries,
     rpm_version,
+    run,
     validate_tar_member,
 )
 
@@ -204,6 +206,11 @@ class DebianMetadataTests(unittest.TestCase):
     def test_unmapped_library_dependency_fails_closed(self):
         with self.assertRaisesRegex(RuntimeError, "No Fedora package mapping"):
             convert_debian_dependencies({"Depends": "libunknown0"})
+
+    @patch("scripts.deb2rpm.subprocess.run", side_effect=subprocess.TimeoutExpired("dnf", 120))
+    def test_command_runner_reports_timeout(self, _run):
+        with self.assertRaisesRegex(RuntimeError, "Command timed out after 120s"):
+            run(["dnf", "repoquery"], capture=True, timeout=120)
 
     def test_libglib2_bin_maps_to_glib2(self):
         result = convert_debian_dependencies({"Depends": "libglib2.0-bin"})

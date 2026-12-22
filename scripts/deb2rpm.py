@@ -15,9 +15,11 @@ from pathlib import Path
 ARCHIVE_SUFFIXES = (".tar.zst", ".tar.xz", ".tar.gz", ".tar.bz2", ".tar.lzma", ".tar")
 
 
-def run(args, *, capture=False, binary=False):
+def run(args, *, capture=False, binary=False, timeout=None):
     try:
-        return subprocess.run(args, check=True, text=(capture and not binary), stdout=subprocess.PIPE if capture else None)
+        return subprocess.run(args, check=True, text=(capture and not binary), stdout=subprocess.PIPE if capture else None, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"Command timed out after {exc.timeout}s: {args[0]}") from exc
     except FileNotFoundError as exc:
         raise RuntimeError(f"Required command not found: {args[0]}") from exc
     except subprocess.CalledProcessError as exc:
@@ -275,6 +277,7 @@ def resolve_fedora_package(debian_name):
     result = run(
         ["dnf", "-q", "repoquery", "--available", "--whatprovides", debian_name, "--qf", "%{name}"],
         capture=True,
+        timeout=120,
     )
     candidates = sorted({line.strip() for line in result.stdout.splitlines() if line.strip()})
     if debian_name in candidates:
