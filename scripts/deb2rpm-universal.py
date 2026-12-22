@@ -101,13 +101,18 @@ def main():
                 raise RuntimeError(f"DEB descriptions differ for Fedora {fedora_version} {rpm_arch}")
             if item["changelog"] != reference["changelog"]:
                 raise RuntimeError(f"DEB changelogs differ for Fedora {fedora_version} {rpm_arch}")
+            if item["files"] != parsed[("44", rpm_arch)]["files"]:
+                raise RuntimeError(f"DEB file lists differ between Fedora targets for {rpm_arch}")
+            if item["install"] != parsed[("44", rpm_arch)]["install"]:
+                raise RuntimeError(f"DEB install sections differ between Fedora targets for {rpm_arch}")
         x86 = parsed[("44", "x86_64")]
 
         source_names = {}
         for deb_arch, rpm_arch in RPM_ARCHES:
-            source_name = f"claude-desktop-{deb_arch}-{reference['source']}"
+            source_basename = parsed[("44", rpm_arch)]["source"]
+            source_name = f"claude-desktop-{deb_arch}-{source_basename}"
             source_names[rpm_arch] = source_name
-            source_path = root / f"fc44-{deb_arch}" / reference["source"]
+            source_path = root / f"fc44-{deb_arch}" / source_basename
             (output / source_name).write_bytes(source_path.read_bytes())
 
         header = x86["header"]

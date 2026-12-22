@@ -195,6 +195,22 @@ class DebianMetadataTests(unittest.TestCase):
         with patch("scripts.deb2rpm.run", return_value=SimpleNamespace(stdout="provider-a\nprovider-b\n")):
             self.assertIsNone(resolve_fedora_package("virtual-feature"))
 
+    def test_fedora_provides_lookup_targets_release_and_architecture(self):
+        with patch("scripts.deb2rpm.run", return_value=SimpleNamespace(stdout="provider-a\n")) as mocked:
+            self.assertEqual(
+                resolve_fedora_package("virtual-feature", rpm_arch="aarch64", fedora_version="45"),
+                "provider-a",
+            )
+        self.assertEqual(
+            mocked.call_args.args[0],
+            ["dnf", "--releasever", "45", "--forcearch", "aarch64", "-q", "repoquery",
+             "--available", "--whatprovides", "virtual-feature", "--qf", "%{name}"],
+        )
+
+    def test_fedora_provides_lookup_rejects_unsupported_target(self):
+        with self.assertRaisesRegex(RuntimeError, "Unsupported Fedora release"):
+            resolve_fedora_package("virtual-feature", fedora_version="43")
+
     def test_converter_uses_automatic_fedora_provider_lookup(self):
         result = convert_debian_dependencies(
             {"Depends": "kde-runtime"},
