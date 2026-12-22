@@ -143,7 +143,7 @@ def validate_data_archive(data_archive):
         if status != 0:
             raise RuntimeError(f"Could not decompress DEB data archive (zstd exit {status})")
     else:
-        with tarfile.open(data_archive, mode="r:*") as archive:
+        with tarfile.open(data_archive, mode="r|*") as archive:
             for member in archive:
                 validate_tar_member(member)
                 members.append(member)

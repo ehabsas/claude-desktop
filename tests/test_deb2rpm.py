@@ -1,10 +1,15 @@
+import io
+import tarfile
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from scripts.deb2rpm import (
     archive_listing_name,
     validate_archive_members,
+    validate_data_archive,
     convert_debian_dependencies,
     control_fields,
     resolve_fedora_package,
@@ -38,6 +43,21 @@ class DebianMetadataTests(unittest.TestCase):
     def test_debian_version_conversion(self):
         self.assertEqual(rpm_version("1:2.3.4-5"), ("Epoch: 1\n", "2.3.4", "5"))
         self.assertEqual(rpm_version("2.3.4"), ("", "2.3.4", "1"))
+
+    def test_xz_archive_validation_uses_streaming_reader(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive_path = Path(directory) / "payload.tar.xz"
+            with tarfile.open(archive_path, mode="w:xz") as archive:
+                folder = tarfile.TarInfo("usr/share/claude-desktop")
+                folder.type = tarfile.DIRTYPE
+                archive.addfile(folder)
+                payload = b"app"
+                item = tarfile.TarInfo("usr/share/claude-desktop/app")
+                item.size = len(payload)
+                archive.addfile(item, io.BytesIO(payload))
+            names = validate_data_archive(archive_path)
+        self.assertIn("usr/share/claude-desktop/", names)
+        self.assertIn("usr/share/claude-desktop/app", names)
 
     def test_tar_directory_listing_keeps_trailing_slash(self):
         member = __import__("tarfile").TarInfo("usr/share")
