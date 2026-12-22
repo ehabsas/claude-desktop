@@ -175,8 +175,17 @@ class DebianMetadataTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "No Fedora package mapping"):
             convert_debian_dependencies({"Depends": "unknown-helper-package"})
 
-    def test_unmapped_library_is_left_to_elf_dependency_generator(self):
-        self.assertEqual(convert_debian_dependencies({"Depends": "libunknown0"}), [])
+    def test_unmapped_library_dependency_fails_closed(self):
+        with self.assertRaisesRegex(RuntimeError, "No Fedora package mapping"):
+            convert_debian_dependencies({"Depends": "libunknown0"})
+
+    def test_libglib2_bin_maps_to_glib2(self):
+        result = convert_debian_dependencies({"Depends": "libglib2.0-bin"})
+        self.assertEqual(result, ["Requires: glib2"])
+
+    def test_versioned_glib2_bin_dependency_fails_closed(self):
+        with self.assertRaisesRegex(RuntimeError, "Debian and RPM package versions are not directly comparable"):
+            convert_debian_dependencies({"Depends": "libglib2.0-bin (>= 2.0)"})
 
     def test_debian_changelog_is_converted(self):
         source = (

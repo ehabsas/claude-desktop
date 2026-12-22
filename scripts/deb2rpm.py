@@ -218,6 +218,7 @@ FEDORA_PACKAGE_MAP = {
     "libdbus-1-3": "dbus-libs",
     "libexpat1": "expat",
     "libglib2.0-0": "glib2",
+    "libglib2.0-bin": "glib2",
     "libnspr4": "nspr",
     "libpango-1.0-0": "pango",
     "libx11-6": "libX11",
@@ -252,6 +253,20 @@ FEDORA_PACKAGE_MAP = {
     "default-dbus-session-bus": "dbus",
     "kde-cli-tools": "kde-cli-tools",
 }
+
+SHARED_LIBRARY_DEBIAN_PACKAGES = {
+    "libc6", "libuuid1", "libatspi2.0-0", "libdrm2", "libgbm1", "libgtk-3-0",
+    "libnotify4", "libnss3", "libsecret-1-0", "libxcb-dri3-0", "libxtst6",
+    "libasound2", "libasound2t64", "libatk1.0-0", "libatk-bridge2.0-0",
+    "libcairo2", "libdbus-1-3", "libexpat1", "libglib2.0-0", "libnspr4",
+    "libpango-1.0-0", "libx11-6", "libxcomposite1", "libxdamage1", "libxext6",
+    "libxfixes3", "libxkbcommon0", "libxrandr2", "libxshmfence1", "libxss1",
+    "libxcb1", "libxrender1", "libxinerama1", "libxcursor1", "libxi6",
+    "libfontconfig1", "libfreetype6", "libstdc++6", "libgcc-s1", "libz1",
+    "libudev1", "libsystemd0", "libwayland-client0", "libwayland-cursor0",
+    "libwayland-egl1", "libwayland-server0", "libappindicator3-1",
+}
+
 
 
 def resolve_fedora_package(debian_name):
@@ -312,13 +327,6 @@ def convert_debian_dependencies(fields, package_resolver=None):
                 if not fedora_name and package_resolver:
                     fedora_name = package_resolver(deb_name)
                 if not fedora_name:
-                    if deb_name.startswith("lib") and len(atoms) == 1:
-                        print(
-                            f"[INFO] Not emitting Debian-only library dependency {deb_name}; "
-                            "RPM's ELF dependency generator handles shared libraries.",
-                            file=sys.stderr,
-                        )
-                        continue
                     if len(atoms) > 1:
                         raise RuntimeError(
                             f"Cannot safely translate OR dependency group {group!r}: "
@@ -329,7 +337,7 @@ def convert_debian_dependencies(fields, package_resolver=None):
                         "add an explicit mapping instead of emitting a Debian package name."
                     )
                 if operator:
-                    if not deb_name.startswith("lib"):
+                    if deb_name not in SHARED_LIBRARY_DEBIAN_PACKAGES:
                         raise RuntimeError(
                             f"Cannot safely translate versioned Debian dependency {deb_name} "
                             f"({operator} {deb_version.strip()}) to a Fedora RPM version; "
