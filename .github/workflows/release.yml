@@ -150,7 +150,9 @@ jobs:
               srpm_base=$(rpm -qp --qf "%{NAME}-%{VERSION}-%{RELEASE}" "${srpms[0]}")
               mkdir -p release
               cp "${rpms[0]}" release/
-              cp "${srpms[0]}" "release/${srpm_base}.${RPM_ARCH}.src.rpm"
+              if [[ "${FEDORA}" == "44" ]]; then
+                cp "${srpms[0]}" "release/${srpm_base}.${RPM_ARCH}.src.rpm"
+              fi
               cp dist/claude-desktop.spec "release/claude-desktop-${suffix}.spec"
               cp dist/upstream.json "release/claude-desktop-${suffix}.json"
               cp dist/claude-desktop.changes "release/claude-desktop-${suffix}.changes"
@@ -166,6 +168,55 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+
+  srpm-cross-build:
+    name: Rebuild Fedora 44 SRPM on Fedora 45 ${{ matrix.rpm_arch }}
+    needs: [discover, build]
+    if: needs.discover.outputs.already_released != 'true' || github.event.inputs.force == 'true'
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rpm_arch: x86_64
+            runner: ubuntu-latest
+          - rpm_arch: aarch64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Download the Fedora 44 SRPM for this architecture
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: claude-desktop-fc44-${{ matrix.rpm_arch }}
+          path: package
+      - name: Rebuild the Fedora 44 SRPM on Fedora 45
+        env:
+          RPM_ARCH: ${{ matrix.rpm_arch }}
+          FEDORA_DIGEST: "sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c"
+        run: |
+          mapfile -t srpms < <(find package -maxdepth 1 -type f -name '*.src.rpm' -print)
+          test "${#srpms[@]}" -eq 1
+          docker run --rm \
+            -e RPM_ARCH="${RPM_ARCH}" \
+            -v "${GITHUB_WORKSPACE}/package:/package:ro" \
+            -v "${GITHUB_WORKSPACE}/scripts/validate-rpm.sh:/validate-rpm.sh:ro" \
+            "fedora@${FEDORA_DIGEST}" \
+            bash -euxo pipefail -c '
+              dnf -y upgrade --refresh
+              dnf -y install binutils ca-certificates coreutils dnf-plugins-core findutils gzip make python3 rpm-build tar xz zstd
+              dnf clean all
+              mapfile -t source_rpms=(/package/*.src.rpm)
+              test "${#source_rpms[@]}" -eq 1
+              rpmbuild --rebuild "${source_rpms[0]}"
+              mapfile -t rpms < <(find /root/rpmbuild/RPMS -type f -name "*.rpm" -print)
+              test "${#rpms[@]}" -eq 1
+              test "$(rpm -qp --qf "%{ARCH}" "${rpms[0]}")" = "${RPM_ARCH}"
+              release=$(rpm -qp --qf "%{RELEASE}" "${rpms[0]}")
+              [[ "${release}" == *.fc45 ]]
+              bash /validate-rpm.sh "${rpms[0]}" "${RPM_ARCH}"
+            '
 
   install-test:
     name: Install and smoke-test Fedora ${{ matrix.fedora }} ${{ matrix.rpm_arch }}
@@ -218,7 +269,7 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: [discover, build, install-test]
+    needs: [discover, build, srpm-cross-build, install-test]
     permissions:
       contents: write
     if: needs.discover.outputs.already_released != 'true' || github.event.inputs.force == 'true'
