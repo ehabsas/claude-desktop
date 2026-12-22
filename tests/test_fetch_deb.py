@@ -1,4 +1,6 @@
 import hashlib
+import io
+import tempfile
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
 import unittest
@@ -27,6 +29,38 @@ class DebianVersionComparisonTests(unittest.TestCase):
         run.return_value = SimpleNamespace(returncode=2)
         with self.assertRaisesRegex(RuntimeError, "could not compare"):
             fetch_deb.debian_version_gt("bad", "1.0")
+
+
+class VerifiedPackageDownloadTests(unittest.TestCase):
+    def test_download_is_promoted_only_after_sha256_verification(self):
+        payload = b"verified deb payload"
+        expected = hashlib.sha256(payload).hexdigest()
+        with tempfile.TemporaryDirectory() as directory:
+            target = __import__("pathlib").Path(directory) / "package.deb"
+            with patch("scripts.fetch_deb.urllib.request.urlopen", return_value=io.BytesIO(payload)):
+                actual = fetch_deb.download_verified_package("https://example.invalid/package.deb", target, expected)
+            self.assertEqual(actual, expected)
+            self.assertEqual(target.read_bytes(), payload)
+            self.assertEqual(list(target.parent.glob("*.part")), [])
+
+    def test_failed_digest_does_not_publish_partial_package(self):
+        payload = b"tampered payload"
+        expected = hashlib.sha256(b"original payload").hexdigest()
+        with tempfile.TemporaryDirectory() as directory:
+            target = __import__("pathlib").Path(directory) / "package.deb"
+            with patch("scripts.fetch_deb.urllib.request.urlopen", return_value=io.BytesIO(payload)):
+                with self.assertRaisesRegex(RuntimeError, "SHA256 mismatch"):
+                    fetch_deb.download_verified_package("https://example.invalid/package.deb", target, expected)
+            self.assertFalse(target.exists())
+            self.assertEqual(list(target.parent.glob("*.part")), [])
+
+    def test_invalid_sha256_is_rejected_before_download(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = __import__("pathlib").Path(directory) / "package.deb"
+            with patch("scripts.fetch_deb.urllib.request.urlopen") as urlopen:
+                with self.assertRaisesRegex(RuntimeError, "Invalid SHA256"):
+                    fetch_deb.download_verified_package("https://example.invalid/package.deb", target, "bad")
+            urlopen.assert_not_called()
 
 
 class SignedAptIndexTests(unittest.TestCase):

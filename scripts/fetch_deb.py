@@ -4,6 +4,7 @@
 import argparse
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -42,6 +43,43 @@ def download_bytes(url, timeout=60):
     request = urllib.request.Request(url, headers={"User-Agent": "claude-desktop-fedora-rpm/1"})
     with urllib.request.urlopen(request, timeout=timeout) as response:
         return response.read()
+
+
+
+def download_verified_package(url, target, expected_sha256):
+    """Download to a temporary file and publish it only after digest verification."""
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", expected_sha256):
+        raise RuntimeError(f"Invalid SHA256 value for upstream DEB: {expected_sha256!r}")
+    target = Path(target)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=f".{target.name}.", suffix=".part", dir=target.parent
+    )
+    temporary_path = Path(temporary_name)
+    digest = hashlib.sha256()
+    try:
+        with os.fdopen(descriptor, "wb") as output:
+            request = urllib.request.Request(
+                url, headers={"User-Agent": "claude-desktop-fedora-rpm/1"}
+            )
+            with urllib.request.urlopen(request, timeout=180) as response:
+                while True:
+                    chunk = response.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    digest.update(chunk)
+                    output.write(chunk)
+        actual_sha256 = digest.hexdigest()
+        if actual_sha256 != expected_sha256.lower():
+            raise RuntimeError(
+                f"SHA256 mismatch for {target.name}: "
+                f"expected {expected_sha256.lower()}, got {actual_sha256}"
+            )
+        temporary_path.replace(target)
+        return actual_sha256
+    except BaseException:
+        temporary_path.unlink(missing_ok=True)
+        raise
 
 
 def verify_signed_index(index_bytes, architecture):
@@ -192,21 +230,11 @@ def main():
     target_dir.mkdir(parents=True, exist_ok=True)
     target = target_dir / Path(filename).name
     expected = latest["SHA256"].lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", expected):
+        raise RuntimeError(f"Invalid SHA256 value in signed APT Packages index: {expected!r}")
     actual = expected
     if not args.metadata_only:
-        request = urllib.request.Request(url, headers={"User-Agent": "claude-desktop-fedora-rpm/1"})
-        digest = hashlib.sha256()
-        with urllib.request.urlopen(request, timeout=180) as response, target.open("wb") as output:
-            while True:
-                chunk = response.read(1024 * 1024)
-                if not chunk:
-                    break
-                digest.update(chunk)
-                output.write(chunk)
-        actual = digest.hexdigest()
-        if actual != expected:
-            target.unlink(missing_ok=True)
-            raise RuntimeError(f"SHA256 mismatch for {target.name}: expected {expected}, got {actual}")
+        actual = download_verified_package(url, target, expected)
 
     metadata = {
         "version": latest["Version"],
@@ -215,6 +243,8 @@ def main():
         "sha256": actual,
         "url": url,
         "index_url": index_url,
+        "inrelease_url": BASE + "dists/stable/InRelease",
+        "signing_key_fingerprint": KEY_FINGERPRINT,
     }
     (target_dir / "upstream.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(metadata, sort_keys=True))

@@ -25,10 +25,17 @@ for requirement in "${requirements[@]}"; do
     if printf '%s\n' "${own_provides[@]}" | grep -Fqx -- "${requirement}"; then
         continue
     fi
-    if ! dnf -q repoquery --whatprovides "${requirement}" >/dev/null 2>&1; then
+    if ! providers=$(dnf -q repoquery --available --whatprovides "${requirement}" --qf '%{name}' 2>/dev/null); then
+        echo "DNF could not query Fedora providers for: ${requirement}" >&2
+        exit 1
+    fi
+    if [[ -z "${providers//[[:space:]]/}" ]]; then
         echo "Unresolved Fedora RPM dependency: ${requirement}" >&2
         exit 1
     fi
+    while IFS= read -r provider; do
+        [[ -n "${provider}" ]] && printf '  %-40s -> %s\n' "${requirement}" "${provider}"
+    done <<< "${providers}"
 done
 
 echo "All generated RPM requirements are provided by this RPM or enabled Fedora repositories."
