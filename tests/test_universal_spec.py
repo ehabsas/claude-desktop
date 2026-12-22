@@ -1,0 +1,57 @@
+import unittest
+
+from scripts.deb2rpm_universal import architecture_block, parse_spec
+
+
+SPEC = """Name: claude-desktop
+Version: 1.2.3
+Release: 1%{?dist}
+Summary: Claude
+License: LicenseRef-proprietary
+URL: https://claude.ai/
+ExclusiveArch: x86_64
+Source0: data.tar.xz
+Requires: glibc
+AutoReqProv: yes
+
+%description
+Claude Desktop
+
+%prep
+
+%build
+
+%install
+mkdir -p %{buildroot}
+tar -xJf %{SOURCE0} -C %{buildroot}
+
+%files
+/usr/bin/claude-desktop
+
+%changelog
+* Tue Dec 01 2026 Maintainer <maintainer@example.invalid> - 1.2.3-1
+- Initial package
+"""
+
+
+class UniversalSpecTests(unittest.TestCase):
+    def test_parses_generated_architecture_spec(self):
+        parsed = parse_spec(SPEC)
+        self.assertEqual(parsed["source"], "data.tar.xz")
+        self.assertEqual(parsed["metadata"]["Version"], "1.2.3")
+        self.assertEqual(parsed["dependencies"], ["Requires: glibc"])
+        self.assertIn("/usr/bin/claude-desktop", parsed["files"])
+
+    def test_architecture_block_is_closed(self):
+        self.assertEqual(
+            architecture_block("aarch64", ["Requires: glibc", "Requires: gtk3"]),
+            "%ifarch aarch64\nRequires: glibc\nRequires: gtk3\n%endif",
+        )
+
+    def test_parser_rejects_missing_source(self):
+        with self.assertRaisesRegex(RuntimeError, "exactly one DEB payload source"):
+            parse_spec(SPEC.replace("Source0: data.tar.xz\n", ""))
+
+
+if __name__ == "__main__":
+    unittest.main()
