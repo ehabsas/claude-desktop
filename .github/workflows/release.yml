@@ -125,7 +125,7 @@ jobs:
             "fedora@${FEDORA_DIGEST}" \
             bash -euxo pipefail -c '
               timeout 600s dnf --setopt=timeout=30 --setopt=retries=2 -y upgrade --refresh
-              dnf -y install binutils ca-certificates coreutils dnf-plugins-core dpkg findutils grep gnupg2 sed gzip make python3 rpm-build tar xz zstd
+              timeout 600s dnf --setopt=timeout=30 --setopt=retries=2 -y install binutils ca-certificates coreutils dnf-plugins-core dpkg findutils grep gnupg2 sed gzip make python3 rpm-build tar xz zstd
               dnf clean all
 
               python3 scripts/fetch_deb.py --architecture "${DEB_ARCH}" --version "${VERSION}" --output-dir dist

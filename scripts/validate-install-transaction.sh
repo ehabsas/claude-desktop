@@ -25,7 +25,7 @@ trap 'rm -f "${log_file}"' EXIT
 
 echo "== DNF install transaction (assumeno; no packages will be installed) =="
 set +e
-dnf install --assumeno "${rpm_file}" 2>&1 | tee "${log_file}"
+timeout 600s dnf --setopt=timeout=30 --setopt=retries=2 install --assumeno "${rpm_file}" 2>&1 | tee "${log_file}"
 dnf_status=${PIPESTATUS[0]}
 set -e
 
