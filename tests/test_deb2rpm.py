@@ -8,7 +8,6 @@ from scripts.deb2rpm import (
     resolve_fedora_package,
     rpm_architecture,
     rpm_changelog,
-    rpm_dependency_evr,
     rpm_file_entries,
     rpm_version,
     validate_tar_member,
@@ -37,9 +36,6 @@ class DebianMetadataTests(unittest.TestCase):
     def test_debian_version_conversion(self):
         self.assertEqual(rpm_version("1:2.3.4-5"), ("Epoch: 1\n", "2.3.4", "5"))
         self.assertEqual(rpm_version("2.3.4"), ("", "2.3.4", "1"))
-        self.assertEqual(rpm_dependency_evr("2.3.4"), "2.3.4")
-        self.assertEqual(rpm_dependency_evr("2.3.4-5"), "2.3.4-5")
-        self.assertEqual(rpm_dependency_evr("2:2.3.4-5"), "2:2.3.4-5")
 
     def test_archive_rejects_parent_directory_traversal(self):
         member = __import__("tarfile").TarInfo("../outside")
@@ -110,9 +106,13 @@ class DebianMetadataTests(unittest.TestCase):
         self.assertIn("Requires: xdg-utils", result)
         self.assertNotIn("libasound2", "\n".join(result))
 
-    def test_versioned_dependency_preserves_epoch_and_explicit_revision(self):
+    def test_versioned_library_dependency_uses_unversioned_rpm_requirement(self):
         result = convert_debian_dependencies({"Depends": "libasound2 (>= 2:1.2.3-4)"})
-        self.assertEqual(result, ["Requires: alsa-lib >= 2:1.2.3-4"])
+        self.assertEqual(result, ["Requires: alsa-lib"])
+
+    def test_versioned_non_library_dependency_fails_closed(self):
+        with self.assertRaisesRegex(RuntimeError, "Debian and RPM package versions are not directly comparable"):
+            convert_debian_dependencies({"Depends": "xdg-utils (>= 1.0)"})
 
     def test_or_dependency_keeps_all_mapped_alternatives(self):
         result = convert_debian_dependencies({"Depends": "xdg-utils | kde-cli-tools"})

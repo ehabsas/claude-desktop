@@ -138,17 +138,6 @@ def rpm_version(deb_version):
     return epoch_field, version, revision or "1"
 
 
-def rpm_dependency_evr(deb_version):
-    """Convert a Debian dependency version to RPM EVR without inventing a revision.
-
-    Debian and RPM use different version-ordering rules, so this preserves the
-    explicit components but does not synthesize a Debian revision when omitted.
-    """
-    epoch, version, revision = parse_debian_version(deb_version)
-    evr = f"{version}-{revision}" if revision is not None else version
-    return f"{epoch}:{evr}" if epoch != "0" else evr
-
-
 
 FEDORA_PACKAGE_MAP = {
     "libc6": "glibc",
@@ -281,11 +270,18 @@ def convert_debian_dependencies(fields, package_resolver=None):
                         "add an explicit mapping instead of emitting a Debian package name."
                     )
                 if operator:
-                    op = {"<<": "<", "<=": "<=", "=": "=", ">=": ">=", ">>": ">"}[operator]
-                    evr = rpm_dependency_evr(deb_version.strip())
-                    alternatives.append(f"{fedora_name} {op} {evr}")
-                else:
-                    alternatives.append(fedora_name)
+                    if not deb_name.startswith("lib"):
+                        raise RuntimeError(
+                            f"Cannot safely translate versioned Debian dependency {deb_name} "
+                            f"({operator} {deb_version.strip()}) to a Fedora RPM version; "
+                            "Debian and RPM package versions are not directly comparable."
+                        )
+                    print(
+                        f"[INFO] Keeping {fedora_name} as an unversioned requirement for "
+                        f"{deb_name}; RPM's ELF dependency generator enforces the required ABI.",
+                        file=sys.stderr,
+                    )
+                alternatives.append(fedora_name)
             if alternatives:
                 expression = alternatives[0] if len(alternatives) == 1 else "(" + " or ".join(alternatives) + ")"
                 lines.append(f"{rpm_tag}: {expression}")
