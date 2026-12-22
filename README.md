@@ -26,7 +26,7 @@ The RPM and SRPM contain Anthropic's proprietary application payload. This repos
 
 Debian package names are not blindly copied into RPM `Requires`. Explicit Fedora mappings handle known name differences. Other dependencies are resolved against Fedora repository metadata with `dnf repoquery --whatprovides`; only an unambiguous provider is accepted, with an exact package-name match preferred. Debian version constraints on shared-library packages are not compared directly with Fedora EVRs: the mapped RPM package is required without a fabricated version constraint, while RPM's ELF dependency generator enforces the actual SONAME and symbol ABI requirements. Versioned non-library dependencies fail closed because Debian and RPM package versions are not directly comparable. Unmapped or ambiguous Debian dependencies fail closed instead of being dropped based on a package-name prefix; explicitly mapped shared-library dependencies are complemented by RPM's ELF ABI requirements.
 
-Before artifacts are published, the workflow checks every generated RPM requirement against the package's own Provides and the enabled Fedora repositories, and verifies the expected RPM architecture.
+Before artifacts are published, the workflow checks package-level RPM requirements against the package's own Provides and enabled Fedora repositories. ELF SONAME requirements are verified by the actual DNF installation smoke test, which also checks the expected RPM architecture.
 
 ## Changelog
 

@@ -30,6 +30,11 @@ for requirement in "${requirements[@]}"; do
         continue
     fi
 
+    if [[ "${requirement}" == *".so"* ]]; then
+        printf '  %-40s -> %s\n' "${requirement}" "ELF capability; checked by DNF install smoke test"
+        continue
+    fi
+
     if [[ "${requirement}" == \(*" or "*\) ]]; then
         expression="${requirement:1:${#requirement}-2}"
         found_providers=""
