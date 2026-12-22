@@ -19,7 +19,7 @@ def run_converter(deb, output, expected_arch):
     )
     spec = (output / "claude-desktop.spec").read_text(encoding="utf-8")
     parsed = parse_spec(spec)
-    if not re.search(rf"(?m)^ExclusiveArch:\\s*{re.escape(expected_arch)}\\s*$", parsed["header"]):
+    if not re.search(rf"(?m)^ExclusiveArch:\s*{re.escape(expected_arch)}\s*$", parsed["header"]):
         raise RuntimeError(f"The {deb.name} DEB does not match expected RPM architecture {expected_arch}")
     return parsed
 
