@@ -7,6 +7,7 @@ spec = importlib.util.spec_from_file_location("deb2rpm_universal", module_path)
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 architecture_block = module.architecture_block
+fedora_dependency_blocks = module.fedora_dependency_blocks
 parse_spec = module.parse_spec
 
 
@@ -58,6 +59,19 @@ class UniversalSpecTests(unittest.TestCase):
     def test_parser_rejects_missing_source(self):
         with self.assertRaisesRegex(RuntimeError, "exactly one DEB payload source"):
             parse_spec(SPEC.replace("Source0: data.tar.xz\n", ""))
+
+    def test_dependencies_are_conditioned_by_fedora_and_architecture(self):
+        parsed = {
+            ("44", "x86_64"): {"dependencies": ["Requires: libfoo44"]},
+            ("44", "aarch64"): {"dependencies": ["Requires: libfoo44-arm"]},
+            ("45", "x86_64"): {"dependencies": ["Requires: libfoo45"]},
+            ("45", "aarch64"): {"dependencies": ["Requires: libfoo45-arm"]},
+        }
+        result = fedora_dependency_blocks(parsed)
+        self.assertIn("%if 0%{?fedora} == 44", result)
+        self.assertIn("%if 0%{?fedora} == 45", result)
+        self.assertIn("%ifarch x86_64\nRequires: libfoo44\n%endif", result)
+        self.assertIn("%ifarch aarch64\nRequires: libfoo45-arm\n%endif", result)
 
 
 if __name__ == "__main__":

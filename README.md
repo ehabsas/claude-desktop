@@ -4,7 +4,7 @@ Native Fedora RPM packaging for the official Claude Desktop Debian package.
 
 ## GitHub release pipeline
 
-The scheduled and manually dispatched GitHub Actions workflow. Changes to the packaging code, tests, upstream fetcher, or this workflow trigger a full four-target build, install smoke tests, and Fedora 45 SRPM rebuild checks on push; push runs never publish a release.
+The scheduled and manually dispatched GitHub Actions workflow. The separate validation workflow runs on pushes and pull requests. Use `validate_only` to run the complete SRPM build, four-target rebuild, and DNF install matrix without publishing or modifying a GitHub Release; `force` explicitly permits updating an existing release.
 
 1. Reads Anthropic's stable APT package indexes independently for `amd64` and `arm64`.
 2. Verifies Anthropic's pinned APT signing key and signed APT Release metadata (inline `InRelease`, or detached `Release.gpg` when needed), checks the Packages index digest, selects the newest package using Debian version comparison, verifies the DEB against its SHA-256, and requires both architectures to publish the same version.
@@ -24,7 +24,7 @@ The RPM and SRPM contain Anthropic's proprietary application payload. This repos
 
 ## Dependencies
 
-Debian package names are not blindly copied into RPM `Requires`. Explicit Fedora mappings handle known name differences. Other dependencies are resolved against Fedora repository metadata with `dnf repoquery --whatprovides`; only an unambiguous provider is accepted, with an exact package-name match preferred. Debian version constraints on shared-library packages are not compared directly with Fedora EVRs: the mapped RPM package is required without a fabricated version constraint, while RPM's ELF dependency generator enforces the actual SONAME and symbol ABI requirements. Versioned non-library dependencies fail closed because Debian and RPM package versions are not directly comparable. Unmapped or ambiguous Debian dependencies fail closed instead of being dropped based on a package-name prefix; explicitly mapped shared-library dependencies are complemented by RPM's ELF ABI requirements.
+Debian package names are not blindly copied into RPM `Requires`. Explicit Fedora mappings handle known name differences. Other dependencies are resolved against the selected Fedora release and target architecture with `dnf repoquery --whatprovides`; only an unambiguous provider is accepted, with an exact package-name match preferred. Debian version constraints on shared-library packages are not compared directly with Fedora EVRs: the mapped RPM package is required without a fabricated version constraint, while RPM's ELF dependency generator enforces the actual SONAME and symbol ABI requirements. Versioned non-library dependencies fail closed because Debian and RPM package versions are not directly comparable. Unmapped or ambiguous Debian dependencies fail closed instead of being dropped based on a package-name prefix; explicitly mapped shared-library dependencies are complemented by RPM's ELF ABI requirements.
 
 Before artifacts are published, the workflow checks package-level RPM requirements against the package's own Provides and enabled Fedora repositories. ELF SONAME requirements are verified by the actual DNF installation smoke test, which also checks the expected RPM architecture.
 

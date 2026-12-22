@@ -68,6 +68,18 @@ def architecture_block(arch, lines):
     return f"%ifarch {arch}\n" + "\n".join(lines) + "\n%endif"
 
 
+def fedora_dependency_blocks(parsed):
+    blocks = []
+    for fedora_version in ("44", "45"):
+        blocks.append(f"%if 0%{{?fedora}} == {fedora_version}")
+        for rpm_arch in ("x86_64", "aarch64"):
+            blocks.append(architecture_block(
+                rpm_arch, parsed[(fedora_version, rpm_arch)]["dependencies"]
+            ))
+        blocks.append("%endif")
+    return "\n".join(blocks)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("amd64_deb")
@@ -125,13 +137,7 @@ def main():
         header = re.sub(
             r"(?m)^(?:Requires(?:\([^)]*\))?|Provides|Conflicts|Obsoletes):.*\n", "", header
         )
-        for fedora_version in ("44", "45"):
-            header += f"\n%if 0%{{?fedora}} == {fedora_version}\n"
-            for rpm_arch in ("x86_64", "aarch64"):
-                header += architecture_block(
-                    rpm_arch, parsed[(fedora_version, rpm_arch)]["dependencies"]
-                ) + "\n"
-            header += "%endif\n"
+        header += "\n" + fedora_dependency_blocks(parsed) + "\n"
 
         install = "\n".join([
             "mkdir -p %{buildroot}",

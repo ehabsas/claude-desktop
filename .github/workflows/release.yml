@@ -10,6 +10,11 @@ on:
         required: false
         type: boolean
         default: false
+      validate_only:
+        description: Run the complete build and install matrix without publishing or changing a release
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -73,7 +78,7 @@ jobs:
   source:
     name: Generate one universal SPEC and SRPM
     needs: discover
-    if: github.event_name == 'push' || needs.discover.outputs.already_released != 'true' || github.event.inputs.force == 'true'
+    if: needs.discover.outputs.already_released != 'true' || github.event.inputs.force == 'true' || github.event.inputs.validate_only == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -129,7 +134,7 @@ jobs:
   build:
     name: Rebuild Fedora ${{ matrix.fedora }} ${{ matrix.rpm_arch }}
     needs: [discover, source]
-    if: github.event_name == 'push' || needs.discover.outputs.already_released != 'true' || github.event.inputs.force == 'true'
+    if: needs.discover.outputs.already_released != 'true' || github.event.inputs.force == 'true' || github.event.inputs.validate_only == 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
@@ -200,7 +205,7 @@ jobs:
   install-test:
     name: Install and smoke-test Fedora ${{ matrix.fedora }} ${{ matrix.rpm_arch }}
     needs: [discover, build]
-    if: github.event_name == 'push' || needs.discover.outputs.already_released != 'true' || github.event.inputs.force == 'true'
+    if: needs.discover.outputs.already_released != 'true' || github.event.inputs.force == 'true' || github.event.inputs.validate_only == 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
@@ -250,7 +255,7 @@ jobs:
     needs: [discover, source, build, install-test]
     permissions:
       contents: write
-    if: github.event_name != 'push' && (needs.discover.outputs.already_released != 'true' || github.event.inputs.force == 'true')
+    if: github.event_name != 'push' && github.event.inputs.validate_only != 'true' && (needs.discover.outputs.already_released != 'true' || github.event.inputs.force == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
