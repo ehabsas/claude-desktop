@@ -21,7 +21,7 @@ permissions:
 
 concurrency:
   group: claude-desktop-release
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   discover:
